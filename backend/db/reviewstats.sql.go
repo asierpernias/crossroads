@@ -434,7 +434,13 @@ func (q *Queries) ShipFunnel(ctx context.Context, arg ShipFunnelParams) (ShipFun
 const waitingByStage = `-- name: WaitingByStage :many
 
 with waiting as (
-    select s.id, s.status, projects.name as project_name,
+    select s.id, projects.name as project_name,
+        (case
+            when s.status = 'pending' and projects.hardware then 'hardware'
+            when s.status = 'pending' then 'review'
+            when s.status = 'fraud_check' then 'fraud'
+            else 'hq'
+        end)::text as stage,
         greatest(s.submitted_at, coalesce((
             select max(e.created_at) from ship_events e
             where e.submission_id = s.id and e.kind in ('approval', 'fraud_pass', 'sent_back', 'reopened', 'flagged')
@@ -443,37 +449,41 @@ with waiting as (
     join projects on projects.id = s.project_id
     where s.status in ('pending', 'fraud_check', 'awaiting_hq')
 ), oldest as (
-    select distinct on (w.status) w.status, w.id, w.project_name, w.entered_at
+    select distinct on (w.stage) w.stage, w.id, w.project_name, w.entered_at
     from waiting w
-    order by w.status, w.entered_at, w.id
+    order by w.stage, w.entered_at, w.id
 )
 select
-    w.status::text as stage,
+    w.stage::text as stage,
     count(*)::bigint as waiting,
     (percentile_cont(0.5) within group (order by extract(epoch from now() - w.entered_at)))::float8 as median_wait_seconds,
+    avg(extract(epoch from now() - w.entered_at))::float8 as average_wait_seconds,
     o.id as oldest_id,
     o.project_name as oldest_project,
     extract(epoch from now() - o.entered_at)::bigint as oldest_wait_seconds
 from waiting w
-join oldest o on o.status = w.status
-group by w.status, o.id, o.project_name, o.entered_at
-order by w.status
+join oldest o on o.stage = w.stage
+group by w.stage, o.id, o.project_name, o.entered_at
+order by w.stage
 `
 
 type WaitingByStageRow struct {
-	Stage             string
-	Waiting           int64
-	MedianWaitSeconds float64
-	OldestID          int64
-	OldestProject     string
-	OldestWaitSeconds int64
+	Stage              string
+	Waiting            int64
+	MedianWaitSeconds  float64
+	AverageWaitSeconds float64
+	OldestID           int64
+	OldestProject      string
+	OldestWaitSeconds  int64
 }
 
-// The review page's Review stats tab (api/reviewstats.go, reviewInsights).
-// What's waiting at each stage now: how many, the median wait and the
-// oldest. A ship's wait at a stage starts when it got there: its last
-// approval, pass, send-back, reopening or flag, or when it was shipped.
-// Stages with nothing waiting aren't listed.
+// The review page's Review stats tab and the admin page's (api/reviewstats.go,
+// reviewInsights).
+// What's waiting in each queue now: how many, the median and average wait
+// and the oldest. The first review is two queues, software (review) and
+// hardware; the others are fraud and hq. A ship's wait at a stage starts
+// when it got there: its last approval, pass, send-back, reopening or flag,
+// or when it was shipped. Queues with nothing waiting aren't listed.
 func (q *Queries) WaitingByStage(ctx context.Context) ([]WaitingByStageRow, error) {
 	rows, err := q.db.Query(ctx, waitingByStage)
 	if err != nil {
@@ -487,6 +497,7 @@ func (q *Queries) WaitingByStage(ctx context.Context) ([]WaitingByStageRow, erro
 			&i.Stage,
 			&i.Waiting,
 			&i.MedianWaitSeconds,
+			&i.AverageWaitSeconds,
 			&i.OldestID,
 			&i.OldestProject,
 			&i.OldestWaitSeconds,

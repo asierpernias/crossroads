@@ -426,21 +426,22 @@ func (a *API) reviewInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Every stage, waiting or not, in the order a ship goes through them.
+	// Every queue, waiting or not, in the order a ship goes through them.
 	type waitJSON struct {
-		Stage             string   `json:"stage"` // review, fraud, hq: the queue tabs' keys
-		Waiting           int64    `json:"waiting"`
-		MedianWaitSeconds *float64 `json:"median_wait_seconds"`
-		OldestID          *int64   `json:"oldest_id"`
-		OldestProject     *string  `json:"oldest_project"`
-		OldestWaitSeconds *int64   `json:"oldest_wait_seconds"`
+		Stage              string   `json:"stage"` // review, hardware, fraud, hq: the queue tabs' keys
+		Waiting            int64    `json:"waiting"`
+		MedianWaitSeconds  *float64 `json:"median_wait_seconds"`
+		AverageWaitSeconds *float64 `json:"average_wait_seconds"`
+		OldestID           *int64   `json:"oldest_id"`
+		OldestProject      *string  `json:"oldest_project"`
+		OldestWaitSeconds  *int64   `json:"oldest_wait_seconds"`
 	}
 	stages := []waitJSON{}
-	for _, s := range []struct{ status, key string }{{"pending", "review"}, {"fraud_check", "fraud"}, {"awaiting_hq", "hq"}} {
-		out := waitJSON{Stage: s.key}
+	for _, key := range []string{"review", "hardware", "fraud", "hq"} {
+		out := waitJSON{Stage: key}
 		for _, row := range waiting {
-			if row.Stage == s.status {
-				out = waitJSON{s.key, row.Waiting, &row.MedianWaitSeconds, &row.OldestID, &row.OldestProject, &row.OldestWaitSeconds}
+			if row.Stage == key {
+				out = waitJSON{key, row.Waiting, &row.MedianWaitSeconds, &row.AverageWaitSeconds, &row.OldestID, &row.OldestProject, &row.OldestWaitSeconds}
 			}
 		}
 		stages = append(stages, out)

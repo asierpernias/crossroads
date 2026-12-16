@@ -1,6 +1,7 @@
 <script>
-	// The admin page's Review stats: how many reviews each person made in a
-	// period, for paying reviewers (GET /admin/reviewer-stats and
+	// The admin page's Review stats: what's waiting in each queue now and how
+	// long it's waited (WaitingNow, from GET /review/insights), how many
+	// reviews each person made in a period, for paying reviewers (GET /admin/reviewer-stats and
 	// /admin/reviews), then how they use the platform (Usage.svelte). A review is one decision
 	// on a ship; see backend/db/queries/reviewstats.sql. Days run midnight to
 	// midnight Eastern, and a finished period's counts never change.
@@ -9,6 +10,7 @@
 	import { monday, today, dayLabel } from '../review/period.js';
 	import PeriodPicker from '../review/PeriodPicker.svelte';
 	import ReviewerCounts from '../review/ReviewerCounts.svelte';
+	import WaitingNow from '../review/WaitingNow.svelte';
 	import Usage from './Usage.svelte';
 
 	let from = $state(monday(today()));
@@ -16,6 +18,9 @@
 	let data = $state(null);
 	let loading = $state(false);
 	let error = $state('');
+	// The queues now: the same whatever the period, so loaded once.
+	let waiting = $state(null);
+	let waitingError = $state('');
 
 	const query = $derived(`from=${from}&to=${to}`);
 
@@ -31,9 +36,30 @@
 		}
 	}
 	onMount(load);
+	onMount(async () => {
+		try {
+			waiting = (await get('/review/insights')).waiting;
+		} catch (e) {
+			waitingError = e.message;
+		}
+	});
 </script>
 
 <div class="stack">
+	<section class="card waiting" aria-label="Waiting now">
+		<div class="head">
+			<h2>Waiting now</h2>
+			<span class="small muted">Waits count from when a ship reached its queue. More on the review page's <a href="/review?stage=stats">Review stats</a>.</span>
+		</div>
+		{#if waitingError}
+			<p class="callout warn">{waitingError}</p>
+		{:else if waiting}
+			<WaitingNow {waiting} />
+		{:else}
+			<p class="small muted">Loading…</p>
+		{/if}
+	</section>
+
 	<PeriodPicker bind:from bind:to onchange={load} />
 
 	<p class="small muted">
@@ -66,6 +92,9 @@
 </div>
 
 <style>
+	.waiting { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 16px; }
+	.waiting h2 { font-size: 24px; line-height: 1.1; margin: 0; }
+	.head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; }
 	.loading { opacity: 0.55; transition: opacity 0.2s; }
 
 	.summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; }

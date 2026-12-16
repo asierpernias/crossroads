@@ -318,7 +318,7 @@ func TestReviewInsightsAndHoursFunnel(t *testing.T) {
 		} `json:"days"`
 	}
 	e.mustCall(t, rita, http.StatusOK, "GET", "/api/review/insights", nil, &in)
-	if len(in.Waiting) != 3 || in.Waiting[0].Waiting != 1 || in.Waiting[0].OldestID == nil || *in.Waiting[0].OldestID != waiting || in.Waiting[2].Waiting != 0 {
+	if len(in.Waiting) != 4 || in.Waiting[0].Waiting != 1 || in.Waiting[0].OldestID == nil || *in.Waiting[0].OldestID != waiting || in.Waiting[1].Stage != "hardware" || in.Waiting[1].Waiting != 0 || in.Waiting[3].Waiting != 0 {
 		t.Errorf("waiting: %+v", in.Waiting)
 	}
 	if d := in.Decisions; len(d) != 3 || d[0].Passed != 1 || d[0].Rejected != 2 || d[2].Passed != 1 {

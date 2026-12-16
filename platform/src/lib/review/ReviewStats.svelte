@@ -13,6 +13,7 @@
 	import { monday, today, dayLabel, duration } from './period.js';
 	import PeriodPicker from './PeriodPicker.svelte';
 	import ReviewerCounts from './ReviewerCounts.svelte';
+	import WaitingNow from './WaitingNow.svelte';
 	import DailyChart from '../admin/DailyChart.svelte';
 
 	let from = $state(monday(today()));
@@ -69,22 +70,7 @@
 			<section class="frame now" aria-label="The queue and the period">
 				<div class="part">
 					<h2>Waiting now</h2>
-					<ul class="queue">
-						{#each data.waiting as w (w.stage)}
-							<li>
-								<a class="stage" href="/review?stage={w.stage}">{STAGES[w.stage].label}</a>
-								<strong>{w.waiting}</strong>
-								<span class="small muted">
-									{#if w.waiting}
-										oldest {duration(w.oldest_wait_seconds)}: <a href="/review/{w.oldest_id}">{w.oldest_project}</a>.
-										Median wait {duration(w.median_wait_seconds)}.
-									{:else}
-										Nothing waiting.
-									{/if}
-								</span>
-							</li>
-						{/each}
-					</ul>
+					<WaitingNow waiting={data.waiting} />
 				</div>
 
 				<div class="part">
@@ -188,13 +174,6 @@
 		.now .part + .part { border-top: 0; border-left: 1px solid var(--deep); }
 	}
 	.head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; }
-
-	/* Waiting now: a row per stage, the count beside its name. */
-	.queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-	.queue li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; }
-	.queue .stage { font-size: 20px; }
-	.queue strong { font-size: 28px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; }
-	.queue .small { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
 	/* In this period: numbers over their labels, as many across as fit. */
 	.numbers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 6px; }

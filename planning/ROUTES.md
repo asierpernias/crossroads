@@ -292,7 +292,7 @@ Reviewer and admin shapes are listed with their routes below.
 | POST | `/api/review/submissions/{id}/comments` | reviewer | Comment, for the participant or reviewers only |
 | POST | `/api/review/submissions/{id}/reopen` | HQ, admin | Undo a rejection: back in the review queue |
 | GET | `/api/review/past?scope=&status=` | reviewer | Decided ships, the latest first |
-| GET | `/api/review/insights?from=&to=` | reviewer | The Review stats tab: the queues now, rejection rates, the funnel |
+| GET | `/api/review/insights?from=&to=` | reviewer | The Review stats tabs (review and admin pages): the queues now, rejection rates, the funnel |
 | GET | `/api/review/reviewer-stats?from=&to=` | reviewer | Everyone's review counts, without emails |
 | GET | `/api/review/reviews?from=&to=` | reviewer | Your own reviews (admins: anyone's, with `&reviewer=`) |
 | PUT | `/api/review/projects/{id}/resubmit-block` | HQ, admin | Stop a project being shipped again, or allow it |
@@ -988,10 +988,11 @@ The rest of the Review stats tab, for Eastern days `from` to `to` (this week wit
 ```ts
 {
   from: string; to: string;
-  // Every stage now, waiting or not. A ship's wait starts when it reached
-  // its stage (its last approval, pass, send-back, reopening or flag).
-  waiting: { stage: 'review' | 'fraud' | 'hq'; waiting: number; median_wait_seconds: number | null;
-    oldest_id: number | null; oldest_project: string | null; oldest_wait_seconds: number | null }[];
+  // Every queue now, waiting or not: the first review is software (review)
+  // and hardware. A ship's wait starts when it reached its stage (its last
+  // approval, pass, send-back, reopening or flag).
+  waiting: { stage: 'review' | 'hardware' | 'fraud' | 'hq'; waiting: number; median_wait_seconds: number | null;
+    average_wait_seconds: number | null; oldest_id: number | null; oldest_project: string | null; oldest_wait_seconds: number | null }[];
   // Decisions in the period, per stage: passed = approved, passed or signed off.
   decisions: { stage: 'review' | 'fraud' | 'hq'; passed: number; rejected: number; sent_back: number }[];
   reviewers: number;           // people who made a review
