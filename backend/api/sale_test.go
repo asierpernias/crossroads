@@ -12,7 +12,7 @@ func TestLaunchSale(t *testing.T) {
 	admin := e.newAdmin(t)
 	e.api.SaleEnd = time.Now().Add(time.Hour).Truncate(time.Second)
 	sticker := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Sticker", "price": 155})
-	stipend := e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "Stipend", "price": 1000, "stipend_cents": 10000})
+	poster := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Poster", "price": 1000})
 	pin := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Pin", "price": 1})
 	ticket := e.newItem(t, admin, map[string]any{"kind": "ticket", "name": "Ticket", "price": 600, "stock": 30, "batch_size": 6, "batch_step": 50})
 	lock := e.newItem(t, admin, map[string]any{"kind": "price_lock", "name": "Price lock", "price": 50})
@@ -45,7 +45,7 @@ func TestLaunchSale(t *testing.T) {
 		price      int
 		fullPrice  int
 		discounted bool
-	}{{sticker.ID, 139, 155, true}, {stipend.ID, 900, 1000, true}, {pin.ID, 1, 1, true}, {ticket.ID, 600, 0, false}, {lock.ID, 50, 0, false}} {
+	}{{sticker.ID, 139, 155, true}, {poster.ID, 900, 1000, true}, {pin.ID, 1, 1, true}, {ticket.ID, 600, 0, false}, {lock.ID, 50, 0, false}} {
 		got := items[c.id]
 		if got.Price != c.price || (got.Sale != nil) != c.discounted {
 			t.Errorf("item %d: got price %d, sale %+v", c.id, got.Price, got.Sale)
@@ -70,7 +70,7 @@ func TestLaunchSale(t *testing.T) {
 	}
 
 	// Buying charges the sale price; the admin still sees the full one.
-	if status, o := e.buy(t, user, stipend, nil); status != http.StatusCreated || o.Price != 900 {
+	if status, o := e.buy(t, user, poster, address); status != http.StatusCreated || o.Price != 900 {
 		t.Fatalf("buying on sale: got %d, price %d", status, o.Price)
 	}
 	if got := e.stamps(t, user); got != 4100 {
@@ -79,7 +79,7 @@ func TestLaunchSale(t *testing.T) {
 	var adminItems []item
 	e.mustCall(t, admin, http.StatusOK, "GET", "/api/admin/shop-items", nil, &adminItems)
 	for _, i := range adminItems {
-		if i.ID == stipend.ID && (i.Price != 1000 || i.Sale != nil) {
+		if i.ID == poster.ID && (i.Price != 1000 || i.Sale != nil) {
 			t.Errorf("admin sees %+v", i)
 		}
 	}
@@ -89,7 +89,7 @@ func TestLaunchSale(t *testing.T) {
 	if got := list()[sticker.ID]; got.Price != 155 || got.Sale != nil {
 		t.Errorf("after the sale: got %+v", got)
 	}
-	if status, o := e.buy(t, user, stipend, nil); status != http.StatusCreated || o.Price != 1000 {
+	if status, o := e.buy(t, user, poster, address); status != http.StatusCreated || o.Price != 1000 {
 		t.Errorf("buying after the sale: got %d, price %d", status, o.Price)
 	}
 }
@@ -217,7 +217,7 @@ func TestItemDiscounts(t *testing.T) {
 
 	// Not on rail passes, price locks or grants, and only 1 to 99.
 	ticket := e.newItem(t, admin, map[string]any{"kind": "ticket", "name": "Rail pass", "price": 600})
-	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 1})
+	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 1, "grant_cents_per_hour": 650})
 	for _, c := range []struct {
 		what string
 		id   int64

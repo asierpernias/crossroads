@@ -46,7 +46,7 @@ func TestSmugglersEmporium(t *testing.T) {
 	// a piece is 7.7 stamps, rounded up.
 	var grant grantItem
 	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/shop-items",
-		map[string]any{"kind": "grant", "name": "Project grant", "price": 1, "stock": 100, "emporium": true}, &grant)
+		map[string]any{"kind": "grant", "name": "Project grant", "price": 1, "grant_cents_per_hour": 650, "stock": 100, "emporium": true}, &grant)
 	if !grant.Emporium || grant.GrantCents == nil || *grant.GrantCents != 500 || *grant.GrantCentsPerHour != 650 || grant.Price != 8 {
 		t.Fatalf("grant: %+v", grant)
 	}
@@ -54,7 +54,7 @@ func TestSmugglersEmporium(t *testing.T) {
 	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/shop-items",
 		map[string]any{"kind": "physical", "name": "Contraband crate", "price": 50, "emporium": true}, &crate)
 	for _, body := range []map[string]any{
-		{"kind": "grant", "name": "Capped", "price": 1, "max_per_user": 3},
+		{"kind": "grant", "name": "Capped", "price": 1, "grant_cents_per_hour": 650, "max_per_user": 3},
 		{"kind": "ticket", "name": "Smuggled ticket", "price": 10, "emporium": true},
 		{"kind": "physical", "name": "Fake grant", "price": 10, "grant_cents": 500, "grant_cents_per_hour": 650},
 	} {
@@ -173,7 +173,7 @@ func TestGrantInTheShop(t *testing.T) {
 
 	var grant grantItem
 	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/shop-items",
-		map[string]any{"kind": "grant", "name": "Open grant", "price": 1}, &grant)
+		map[string]any{"kind": "grant", "name": "Open grant", "price": 1, "grant_cents_per_hour": 650}, &grant)
 	if grant.Emporium {
 		t.Fatalf("a new grant went to the Emporium without asking: %+v", grant)
 	}

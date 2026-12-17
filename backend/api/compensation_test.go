@@ -82,6 +82,7 @@ type compensation struct {
 		Day         string `json:"day"`
 		Reviews     int    `json:"reviews"`
 		SoftRejects int    `json:"soft_rejects"`
+		FinalChecks int    `json:"final_checks"`
 		Paid        int    `json:"paid"`
 		Owed        int    `json:"owed"`
 		Held        int    `json:"held"`
@@ -235,6 +236,62 @@ func TestReviewRates(t *testing.T) {
 	}
 	if c := e.compensation(t, reviewer); c.Owed.Tickets != 0 {
 		t.Errorf("owed after the crunch changed: %+v", c.Owed)
+	}
+}
+
+// A final check (a decision at the fraud check or HQ sign-off) counts and pays
+// as half a review once final_checks_half_from has passed, and as a full one
+// before. A soft reject there is still a quarter.
+func TestFinalChecksAreHalf(t *testing.T) {
+	e := newEnv(t)
+	first := e.newStageReviewer(t, "UFIRST", true, false, false)
+	hq := e.newStageReviewer(t, "UHQ", true, true, true)
+	super := e.newSuperadmin(t)
+	e.trialReviews(t, hq, "UH")
+	e.mustCall(t, super, http.StatusOK, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(hq.ID)+"/trial", nil, nil)
+	if _, err := e.pool.Exec(context.Background(), "update review_settings set final_checks_half_from = $1", et(t, "2026-12-01 00:00")); err != nil {
+		t.Fatal(err)
+	}
+	// signOff has HQ decide a ship the first reviewer approved, at.
+	signOff := func(slackID string, body map[string]any, at time.Time) {
+		t.Helper()
+		id := e.reviewAt(t, first, slackID, approve, at.Add(-time.Hour))
+		if status, result := e.decide(t, hq, id, body); status != http.StatusOK {
+			t.Fatalf("signing off: %d %q", status, result.Error)
+		}
+		if _, err := e.pool.Exec(context.Background(), `update ship_events set created_at = $3 where submission_id = $1 and actor_id = $2
+			and kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')`, id, hq.ID, at); err != nil {
+			t.Fatal(err)
+		}
+		e.repriceAt(t, id)
+	}
+	signOff("U1", map[string]any{"action": "approve"}, et(t, "2026-11-30 12:00")) // before: a full review
+	signOff("U2", map[string]any{"action": "approve"}, et(t, "2026-12-02 12:00")) // after: half
+	signOff("U3", softReject, et(t, "2026-12-02 13:00"))                          // a soft reject: a quarter
+
+	c := e.compensation(t, hq)
+	if c.Owed.Tickets != 4+2+1 || c.Owed.Cents != 60+30+15 {
+		t.Errorf("owed: %+v, want 7 tickets or 105¢", c.Owed)
+	}
+	var finals int
+	for _, d := range c.Days {
+		finals += d.FinalChecks
+	}
+	if finals != 1 {
+		t.Errorf("%d final checks paid as half, want 1", finals)
+	}
+
+	days, err := e.api.Queries.ReviewPointsByDay(context.Background(), db.ReviewPointsByDayParams{
+		Starts: et(t, "2026-11-30 00:00"), Ends: et(t, "2026-12-03 00:00"), ReviewerID: &hq.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, d := range days {
+		got[d.Day] = d.Quarters
+	}
+	if len(got) != 2 || got["2026-11-30"] != 4 || got["2026-12-02"] != 2+1 {
+		t.Errorf("points in quarters: %v, want 4 on Nov 30 and 3 on Dec 2", got)
 	}
 }
 

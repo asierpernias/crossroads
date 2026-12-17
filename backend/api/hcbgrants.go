@@ -1,6 +1,7 @@
 package api
 
 // Grants go out as HCB card grants from the Crossroads org (package hcb).
+// Travel stipends are grants too (migration 74).
 //
 // A grant order waits on the Orders page until it's sent. An admin sends a
 // person's pending orders of one grant item as one card grant, or, with
@@ -18,6 +19,7 @@ package api
 // (main.go); tests use a fake one.
 
 import (
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -58,8 +60,10 @@ const (
 	// How long a grant order waits before automatic sending sends it, so
 	// there's a day to cancel it.
 	hcbAutoHold = 24 * time.Hour
-	// The purpose a card grant gets when its item doesn't set one.
-	hcbDefaultPurpose = "Crossroads grant"
+	// What a card grant's email and card say when its item doesn't set them.
+	// ShopItems.svelte shows the same text.
+	hcbDefaultInviteMessage = "Thank you for participating in Crossroads!"
+	hcbDefaultInstructions  = "Only use this to buy the item(s) it's for, and make sure you add your receipt!"
 	// A grant still sending after this is taken to be stuck: the server
 	// stopped partway. An admin can settle it like an unknown one.
 	hcbStuckAfter  = 5 * time.Minute
@@ -275,6 +279,10 @@ func (a *API) sendHCBGrant(ctx context.Context, b grantBatch) (db.HcbGrant, erro
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return db.HcbGrant{}, err
 	}
+	item, err := q.GetShopItem(ctx, itemID)
+	if err != nil {
+		return db.HcbGrant{}, err
+	}
 	grant, err := q.CreateHCBGrant(ctx, db.CreateHCBGrantParams{
 		UserID: userID, ShopItemID: itemID, Email: email, AmountCents: int32(amount),
 		Automatic: b.Automatic, SentBy: b.By,
@@ -293,7 +301,7 @@ func (a *API) sendHCBGrant(ctx context.Context, b grantBatch) (db.HcbGrant, erro
 	// failed or unknown. An admin closing the page mustn't cut HCB off
 	// partway.
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-	made, sendErr := a.HCB.CreateCardGrant(sendCtx, token, a.HCBOrg, cardGrantRequest(email, amount, gs, time.Now()))
+	made, sendErr := a.HCB.CreateCardGrant(sendCtx, token, a.HCBOrg, cardGrantRequest(email, amount, item.Name, gs, time.Now()))
 	cancel()
 	status, hcbID, problem := db.HcbGrantStatusSent, &made.ID, (*string)(nil)
 	switch {
@@ -379,17 +387,27 @@ func (a *API) stopHCBAutoSend(ctx context.Context, why string) {
 	}
 }
 
+// hcbPurpose is the purpose a card grant gets when its item doesn't set one:
+// the item's name, cut to what HCB takes.
+func hcbPurpose(itemName string) string {
+	name := []rune(strings.Join(strings.Fields(itemName), " "))
+	if len(name) > hcb.MaxPurpose {
+		name = append(name[:hcb.MaxPurpose-1], '…')
+	}
+	return string(name)
+}
+
 // cardGrantRequest is what HCB is sent for a grant, with the item's settings.
-func cardGrantRequest(email string, amount int64, gs db.HcbGrantSetting, now time.Time) hcb.NewCardGrant {
+func cardGrantRequest(email string, amount int64, itemName string, gs db.HcbGrantSetting, now time.Time) hcb.NewCardGrant {
 	g := hcb.NewCardGrant{
 		AmountCents:              amount,
 		Email:                    email,
-		Purpose:                  hcbDefaultPurpose,
+		Purpose:                  hcbPurpose(itemName),
 		MerchantLock:             deref(gs.MerchantLock),
 		CategoryLock:             deref(gs.CategoryLock),
 		KeywordLock:              deref(gs.KeywordLock),
-		InviteMessage:            deref(gs.InviteMessage),
-		Instructions:             deref(gs.Instructions),
+		InviteMessage:            cmp.Or(deref(gs.InviteMessage), hcbDefaultInviteMessage),
+		Instructions:             cmp.Or(deref(gs.Instructions), hcbDefaultInstructions),
 		OneTimeUse:               gs.OneTimeUse,
 		PreAuthorizationRequired: gs.PreAuthorizationRequired,
 	}
@@ -986,9 +1004,12 @@ func (a *API) adminHCBGrantMatches(w http.ResponseWriter, r *http.Request) {
 // ---- Per-item settings ----
 
 // hcbGrantSettingsJSON is how a grant item's card grants are set up on HCB,
-// in a shop item's "hcb". Empty strings and null use HCB's defaults; the
-// purpose defaults to hcbDefaultPurpose. Locks are comma-separated: merchant
-// IDs, category names (e.g. "grocery_stores_supermarkets") or keywords.
+// in a shop item's "hcb". Empty strings and null use HCB's defaults, except
+// that the purpose defaults to the item's name (hcbPurpose) and the invite
+// message and instructions to Crossroads' own (hcbDefaultInviteMessage,
+// hcbDefaultInstructions). Locks are
+// comma-separated: merchant IDs, category names (e.g.
+// "grocery_stores_supermarkets") or keywords.
 type hcbGrantSettingsJSON struct {
 	Purpose                  *string `json:"purpose"`
 	MerchantLock             *string `json:"merchant_lock"`

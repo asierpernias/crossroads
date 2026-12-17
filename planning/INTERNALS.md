@@ -4,7 +4,7 @@ A tour of `backend/` for whoever changes it next, human or Claude. Read this bef
 
 ## What it is
 
-Crossroads is a Hack Club YSWS ("You Ship, We Ship") for an in-person event. Teenagers build projects, tracking their time with Hackatime. Reviewers approve the time. Approved hours earn **stamps**, the currency. 60 approved hours earns enough stamps to buy a **ticket** to the event in the **shop**, which also sells physical items and travel stipends. Milestones of approved hours give **boxes** (like loot boxes) that drop collectible **special stamps**, some of which can be used on a submission (today, only for priority review).
+Crossroads is a Hack Club YSWS ("You Ship, We Ship") for an in-person event. Teenagers build projects, tracking their time with Hackatime. Reviewers approve the time. Approved hours earn **stamps**, the currency. 60 approved hours earns enough stamps to buy a **ticket** to the event in the **shop**, which also sells physical items and grants (travel stipends are grants, sent as HCB card grants). Milestones of approved hours give **boxes** (like loot boxes) that drop collectible **special stamps**, some of which can be used on a submission (today, only for priority review).
 
 The backend is a Go server (chi router) on Postgres. Postgres is the source of truth, and a background job copies approved submissions and shop orders into the "YSWS - Crossroads" Airtable base for the Hack Club team.
 
@@ -89,7 +89,7 @@ Responses always use explicit JSON structs with `snake_case` tags. Never return 
 | `milestones` | Approved seconds → box type. `per_project` ones count one project's hours, not the person's total. |
 | `boxes` | Boxes people have, from a milestone or an admin; `opened_at`, and `project_id` for one that came with a project. |
 | `special_stamps` | Stamps people have, from a box, an admin or a claim link; `submission_id` once used, and `seen_at` null for one an admin gave that hasn't been opened on Home yet. |
-| `shop_items` | `kind` (`ticket`, `price_lock`, `physical`, `stipend`), `price`, optional `stock` and `max_per_user`, `stipend_cents`, `active`. Tickets can have `batch_size` and `batch_step`. Anything but a ticket or price lock can have a `category` (migration 48), which the shop page filters by. |
+| `shop_items` | `kind` (`ticket`, `price_lock`, `physical`, `grant`; `stipend` items became grants in migration 74), `price`, optional `stock` and `max_per_user`, `grant_cents` and `grant_cents_per_hour` (null: a set price a piece), `active`. Tickets can have `batch_size` and `batch_step`. Anything but a ticket or price lock can have a `category` (migration 48), which the shop page filters by. |
 | `project_activity` | Each project's Hackatime `seconds` per UTC `day`, written by the activity poller. Only days with time have rows. |
 | `platform_activity` | `(user_id, day)` for each UTC day a person made a signed-in request, written by `activity.Visits`. |
 | `audit_log` | Everything that happens, for superadmins: `kind` (`group.event`, like `stamps.payout`), `at`, `actor_id` (who did it), `user_id` (who it happened to), `details` (JSON). Append-only. See "Audit log". |
@@ -270,7 +270,7 @@ The same bot DMs people when something happens to one of their projects, under t
 
 ### The top reviewers
 
-Every Sunday and Wednesday at noon Eastern, Tickets, Please also posts the three people who reviewed the most in the 7 days before to the reviewers' channel, @ing them (`api/reviewleaders.go`). It counts and ranks reviews the way the dashboard does (`ReviewerStats`, points first: a soft reject is a quarter of a review, and redos don't count), but over the last 7 days and not the dashboard's Monday-to-Sunday week, so the two can differ. The post thanks everyone with the number of reviewers and their total. Anyone without a Slack ID is named, since they can't be @ed.
+Every Sunday and Wednesday at noon Eastern, Tickets, Please also posts the three people who reviewed the most in the 7 days before to the reviewers' channel, @ing them (`api/reviewleaders.go`). It counts and ranks reviews the way the dashboard does (`ReviewerStats`, points first: a soft reject is a quarter of a review, a final check half of one, and redos don't count), but over the last 7 days and not the dashboard's Monday-to-Sunday week, so the two can differ. The post thanks everyone with the number of reviewers and their total. Anyone without a Slack ID is named, since they can't be @ed.
 
 - **Where:** the real site posts to `reviewChannel` in `main.go`. Every other build posts to #xr-station-test, still @ing people. It's private, so people who aren't in it aren't notified.
 - **Once each:** `review_leader_posts` has a row per time a post was due (`due_at`), which a backend claims before posting. A claim that never got a `message_ts`, because Slack turned the post down or the backend stopped, can be claimed again after five minutes. `RunReviewLeaders` checks every 10 minutes.
@@ -281,7 +281,7 @@ Every Sunday and Wednesday at noon Eastern, Tickets, Please also posts the three
 
 Each week, Monday to Sunday Eastern like the reviewers' dashboard, every participant who's shipped a project can pick one of the reviewers who've opted in (`api/derby.go`, `derby_*` tables). Reviewers and admins can't pick, since their dashboard shows them the week's leaderboard. A pick can be made any day but never changed, and it's blind: nobody sees how any reviewer is doing until they've picked, and then only their own pick's counts and rank.
 
-- **Counting.** `DerbyStandings` counts as the dashboard does (a soft reject is a quarter of a review, redos don't count), except that a first review that was later sent back doesn't count at all. Only opted-in reviewers are ranked, and never superadmins.
+- **Counting.** `DerbyStandings` counts as the dashboard does (a soft reject is a quarter of a review, a final check half of one, redos don't count), except that a first review that was later sent back doesn't count at all. Only opted-in reviewers are ranked, and never superadmins.
 - **Settling.** `RunDerby` settles a week once, at 9:00 AM Eastern the Monday after, when the results come out: it writes every reviewer's place to `derby_results` and gives everyone who picked a winner their box, in one transaction that starts by inserting the week's `derby_weeks` row, so several backends can't settle it twice. Reviewers tied for the most all win; nobody wins a week without a review. Boxes wait for the reveal so they don't give the result away, and a review sent back before then doesn't count.
 - **Underdogs.** A reviewer who won none of the three weeks before is an underdog, and picking them wins the underdog box instead. The week before the first derby is the seed week: it's settled like any other, but nobody picks for it and its top three count as having won.
 - **The board.** On Home, `DerbyPick.svelte` lowers a board of racetrack turf (the Figma's Review Derby page) for anyone who can pick this week and hasn't: a lane per reviewer with their Slack picture, name and tagline, a red U flag on underdogs, and "last week's winner" on whoever won. Picking sets off fireworks and the board floats back up; Escape or a click outside puts it off until they next open Home in a new tab. It waits for any other dialog (a box to open, the profiles prompt) to close first. Reviewers write their own tagline on the review page (`review/DerbyTagline.svelte`, `PUT /api/derby/tagline`); until they do they're shown a stock one.
@@ -389,7 +389,6 @@ Settled with the organizer while building this (Nov 3 and 4, 2026):
 - **Admin editing is incomplete:** milestones can't be edited or deleted, and stamp types and box types can't be deleted. A review can't be undone; fix mistakes with stamp adjustments. Fulfilled orders can't be cancelled.
 - **Airtable leftovers:**
   - submission rows aren't updated after they're added
-  - a stipend's dollar amount is read from the item at sync time rather than saved on the order
 - **Event-day features** (check-in, waivers, travel logistics) aren't built.
 - **Hackatime requires public stats.** Hackatime's OAuth could replace that.
 - **Sign-in hasn't been tried with a real account yet.** The tests use a fake Hack Club Auth built from its docs. The first real sign-in should confirm that it works, and that the `basic_info` and `address` scopes fill in the birthday and address.

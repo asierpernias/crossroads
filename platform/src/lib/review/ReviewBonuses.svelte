@@ -3,7 +3,8 @@
 	// shipments (tickets for 3 reviews in a day and 10 in a week) and first
 	// place (1.1x on reviews made alone in the week's lead). From GET
 	// /review/bonuses; see backend/api/reviewbonuses.go. A soft reject counts
-	// as a quarter of a review.
+	// as a quarter of a review, a final check (fraud check or HQ sign-off) as
+	// a half.
 	import { onMount } from 'svelte';
 	import { get } from '#lib/api.js';
 	import { reviewCount } from '#lib/format.js';

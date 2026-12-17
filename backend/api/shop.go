@@ -58,7 +58,8 @@ type shopItemJSON struct {
 	// In the Smugglers' Emporium rather than the shop.
 	Emporium bool `json:"emporium"`
 	// Grants: what one piece is worth, and the rate per approved hour it's
-	// priced at. price is what one piece costs; buy as many as you like.
+	// priced at, or null for a set price a piece (the old travel stipends).
+	// price is what one piece costs; buy as many as you like.
 	GrantCents        *int32 `json:"grant_cents"`
 	GrantCentsPerHour *int32 `json:"grant_cents_per_hour"`
 	// Where it can go, by home country (regions.go).
@@ -108,13 +109,20 @@ func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 	}
 }
 
-// grantPrice is what pieces of a grant cost: the stamps for the approved
-// hours they're worth at the grant's rate, rounded up so the rate is never
-// better than stated.
+// grantPrice is what pieces of a grant cost. A grant with a rate costs the
+// stamps for the approved hours its pieces are worth, rounded up so the rate
+// is never better than stated; one without (the old travel stipends) costs
+// its price a piece.
 func grantPrice(item db.ShopItem, pieces int32, stampsPerHour int) int32 {
-	cents := int64(pieces) * int64(*item.GrantCents) * int64(stampsPerHour)
-	perHour := int64(*item.GrantCentsPerHour)
-	return int32((cents + perHour - 1) / perHour)
+	var price int64
+	if item.GrantCentsPerHour == nil {
+		price = int64(pieces) * int64(item.Price)
+	} else {
+		cents := int64(pieces) * int64(*item.GrantCents) * int64(stampsPerHour)
+		perHour := int64(*item.GrantCentsPerHour)
+		price = (cents + perHour - 1) / perHour
+	}
+	return int32(min(price, math.MaxInt32))
 }
 
 // maxGrantPieces caps one grant order: $1,000 at $5 a piece.
@@ -594,7 +602,8 @@ type shopItemFields struct {
 	BatchStep    optional[int32]  `json:"batch_step"`
 	Emporium     *bool            `json:"emporium"`
 	// Grants: what a piece is worth and the rate per approved hour, in
-	// cents. A grant's price follows from them, so price is ignored.
+	// cents. With a rate, the price follows from them and price is ignored;
+	// with grant_cents_per_hour null, price is what a piece costs.
 	GrantCents        optional[int32] `json:"grant_cents"`
 	GrantCentsPerHour optional[int32] `json:"grant_cents_per_hour"`
 	// Where it can go: {"rule": "only", "countries": ["US"]} or
@@ -689,9 +698,13 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		item.Price = grantPrice(*item, 1, stampsPerHour)
 	}
 	switch {
-	case isGrant != (item.GrantCents != nil && item.GrantCentsPerHour != nil):
-		return "Grants need grant_cents and grant_cents_per_hour, and nothing else can have them."
-	case isGrant && (*item.GrantCents <= 0 || *item.GrantCentsPerHour <= 0):
+	case item.Kind == db.ShopItemKindStipend:
+		return "Stipends are grants now: make it a grant, with grant_cents what it's worth and no grant_cents_per_hour to keep its price."
+	case isGrant != (item.GrantCents != nil):
+		return "Grants need grant_cents, and nothing else can have it."
+	case !isGrant && item.GrantCentsPerHour != nil:
+		return "Only grants have grant_cents_per_hour."
+	case isGrant && (*item.GrantCents <= 0 || (item.GrantCentsPerHour != nil && *item.GrantCentsPerHour <= 0)):
 		return "grant_cents and grant_cents_per_hour have to be above 0."
 	case !isGrant && f.HCB != nil:
 		return "Only grants have HCB settings."
@@ -787,11 +800,12 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		one := int32(1)
 		item.MaxPerUser = &one
 	}
-	// A grant defaults to $5 pieces at $6.50 an hour. Like anything else, it's
-	// in the shop unless emporium says the Emporium.
+	// A grant defaults to $5 pieces at its price a piece; grant_cents_per_hour
+	// prices it by the hour instead. Like anything else, it's in the shop
+	// unless emporium says the Emporium.
 	if fields.Kind != nil && *fields.Kind == db.ShopItemKindGrant {
-		piece, rate := int32(500), int32(650)
-		item.GrantCents, item.GrantCentsPerHour = &piece, &rate
+		piece := int32(500)
+		item.GrantCents = &piece
 	}
 	if problem := fields.apply(&item, a.StampsPerHour); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)

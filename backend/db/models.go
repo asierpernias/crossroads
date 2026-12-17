@@ -1077,6 +1077,7 @@ type ReviewSetting struct {
 	AutoPayReviewTickets   bool
 	AutoPayReviewTicketsBy *int64
 	BonusesFrom            time.Time
+	FinalChecksHalfFrom    time.Time
 }
 
 type ReviewSkip struct {

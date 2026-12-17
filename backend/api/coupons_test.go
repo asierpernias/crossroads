@@ -67,7 +67,7 @@ func TestCouponsTakeTenPercentOff(t *testing.T) {
 	admin := e.newAdmin(t)
 	user := e.verifiedUser(t, admin, "U1", 1000)
 	hoodie := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Hoodie", "price": 400})
-	stipend := e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "Stipend", "price": 155, "stipend_cents": 5000})
+	mug := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Mug", "price": 155})
 	coupon := e.giveStamp(t, admin, user, "shop_discount")
 	stampPath := "/api/special-stamps/" + itoa(coupon) + "/shop-item"
 
@@ -79,18 +79,18 @@ func TestCouponsTakeTenPercentOff(t *testing.T) {
 	if got := shop[hoodie.ID]; got.Price != 360 || got.Coupon == nil || got.Coupon.StampID != coupon || got.Coupon.FullPrice != 400 || got.Coupon.Percent != 10 {
 		t.Errorf("the hoodie with a coupon: %+v %+v", got, got.Coupon)
 	}
-	if got := shop[stipend.ID]; got.Price != 155 || got.Coupon != nil {
-		t.Errorf("the stipend without one: %+v", got)
+	if got := shop[mug.ID]; got.Price != 155 || got.Coupon != nil {
+		t.Errorf("the mug without one: %+v", got)
 	}
-	// Moved to the stipend, it comes off the hoodie. Rounded down.
-	e.stick(t, user, coupon, stipend.ID)
+	// Moved to the mug, it comes off the hoodie. Rounded down.
+	e.stick(t, user, coupon, mug.ID)
 	shop = e.shopAs(t, user)
-	if shop[hoodie.ID].Price != 400 || shop[hoodie.ID].Coupon != nil || shop[stipend.ID].Price != 139 {
-		t.Errorf("after moving it: hoodie %+v, stipend %+v", shop[hoodie.ID], shop[stipend.ID])
+	if shop[hoodie.ID].Price != 400 || shop[hoodie.ID].Coupon != nil || shop[mug.ID].Price != 139 {
+		t.Errorf("after moving it: hoodie %+v, mug %+v", shop[hoodie.ID], shop[mug.ID])
 	}
 	// Peeled off, it's back in the box.
 	e.mustCall(t, user, http.StatusOK, "DELETE", stampPath, nil, nil)
-	if s := e.ownStamp(t, user, coupon); s.ShopItemID != nil || e.shopAs(t, user)[stipend.ID].Price != 155 {
+	if s := e.ownStamp(t, user, coupon); s.ShopItemID != nil || e.shopAs(t, user)[mug.ID].Price != 155 {
 		t.Errorf("after peeling it off: %+v", s)
 	}
 
@@ -106,7 +106,7 @@ func TestCouponsTakeTenPercentOff(t *testing.T) {
 	if got := e.shopAs(t, user)[hoodie.ID]; got.Price != 400 || got.Coupon != nil {
 		t.Errorf("the hoodie after: %+v", got)
 	}
-	if status, _ := e.stick(t, user, coupon, stipend.ID); status != http.StatusConflict {
+	if status, _ := e.stick(t, user, coupon, mug.ID); status != http.StatusConflict {
 		t.Errorf("moving a used coupon: got %d, want 409", status)
 	}
 	e.mustCall(t, user, http.StatusConflict, "DELETE", stampPath, nil, nil)
@@ -141,7 +141,7 @@ func TestWhereCouponsGo(t *testing.T) {
 	hoodie := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Hoodie", "price": 400})
 	ticket := e.newItem(t, admin, map[string]any{"kind": "ticket", "name": "Rail pass", "price": 600})
 	lock := e.newItem(t, admin, map[string]any{"kind": "price_lock", "name": "Price lock", "price": 50})
-	travel := e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "Travel stipend", "price": 300, "stipend_cents": 10000, "takes_coupons": false})
+	travel := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Travel pillow", "price": 300, "takes_coupons": false})
 	crate := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Crate", "price": 50, "emporium": true})
 	project := e.createProject(t, user, map[string]any{"name": "mine"})
 
@@ -195,7 +195,7 @@ func TestCouponsOnGrants(t *testing.T) {
 	e := newEnv(t)
 	admin := e.newAdmin(t)
 	user := e.verifiedUser(t, admin, "U1", 5000)
-	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 1})
+	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 1, "grant_cents_per_hour": 650})
 	coupon := e.giveStamp(t, admin, user, "shop_discount")
 	ten := map[string]any{"quantity": 10}
 

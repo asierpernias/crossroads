@@ -11,7 +11,7 @@ package api
 // Reviewers who tie for the most all win.
 //
 // Reviews are counted as the dashboard counts them (a soft reject is a
-// quarter of a review, redos don't count), except that a first review that
+// quarter of a review, a final check half of one, redos don't count), except that a first review that
 // was sent back doesn't count. Superadmins are never ranked and can't be
 // picked.
 //
@@ -221,7 +221,7 @@ type derbyPickJSON struct {
 	PickedAt time.Time         `json:"picked_at"`
 	// How the pick is doing this week, so far.
 	Reviews              int64   `json:"reviews"`
-	Points               float64 `json:"points"` // what they're ranked by: a soft reject is 0.25
+	Points               float64 `json:"points"` // what they're ranked by: a soft reject is 0.25, a final check 0.5
 	FirstReviews         int64   `json:"first_reviews"`
 	SecondsFirstReviewed int64   `json:"seconds_first_reviewed"`
 	Rank                 int     `json:"rank"` // 1 is the most points; ties share a rank

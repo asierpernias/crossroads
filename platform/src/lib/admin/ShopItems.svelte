@@ -10,15 +10,27 @@
 
 	let items = $state([]);
 	let msg = $state(null);
-	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, discount_percent: '', discount_ends: '', hcb: blankHCB() });
+	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, hourly: false, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, discount_percent: '', discount_ends: '', hcb: blankHCB() });
 	// How a grant's HCB card grants are set up (backend/api/hcbgrants.go).
-	// Empty uses HCB's defaults; the purpose defaults to "Crossroads grant".
+	// Empty uses HCB's defaults; the purpose defaults to the item's name, and
+	// the invite message and instructions to Crossroads' own, which the form
+	// starts with. Saved unchanged, they're sent empty, so the item keeps
+	// following the defaults (hcbDefaultInviteMessage and
+	// hcbDefaultInstructions in backend/api/hcbgrants.go).
+	const HCB_DEFAULTS = {
+		invite_message: 'Thank you for participating in Crossroads!',
+		instructions: "Only use this to buy the item(s) it's for, and make sure you add your receipt!"
+	};
 	function blankHCB() {
-		return { purpose: '', merchant_lock: '', category_lock: '', keyword_lock: '', invite_message: '', instructions: '', expiry_days: '', one_time_use: false, pre_authorization_required: false };
+		return { purpose: '', merchant_lock: '', category_lock: '', keyword_lock: '', ...HCB_DEFAULTS, expiry_days: '', one_time_use: false, pre_authorization_required: false };
 	}
+	const unlessDefault = (h) =>
+		Object.fromEntries(Object.entries(h).map(([k, v]) => [k, k in HCB_DEFAULTS && String(v).trim() === HCB_DEFAULTS[k] ? '' : v]));
 	// An item's own discount (backend/api/sale.go): not for rail passes,
 	// price locks or grants.
-	const discountable = (kind) => kind === 'physical' || kind === 'stipend';
+	const discountable = (kind) => kind === 'physical';
+	// A grant has a set price a piece unless its hourly rate is ticked on.
+	const fixedPrice = (f) => !f.hourly;
 	// What price costs with percent off, as the backend does it (percentOff).
 	const discounted = (price, percent) => Math.max(Math.floor((price * (100 - percent)) / 100), 1);
 	const discountOver = (i) => !!i.discount_ends_at && new Date(i.discount_ends_at) <= Date.now();
@@ -78,7 +90,6 @@
 			description: f.description,
 			image_url: f.image_url || null,
 			price: Number(f.price),
-			stipend_cents: f.kind === 'stipend' ? Math.round(Number(f.stipend_dollars) * 100) : null,
 			stock: num(f.stock),
 			max_per_user: onePerPerson(f.kind) ? 1 : num(f.max_per_user),
 			active: f.active,
@@ -89,7 +100,8 @@
 			// price locks are always in the shop.
 			emporium: !onePerPerson(f.kind) && f.emporium,
 			grant_cents: f.kind === 'grant' ? Math.round(Number(f.grant_dollars) * 100) : null,
-			grant_cents_per_hour: f.kind === 'grant' ? Math.round(Number(f.grant_rate) * 100) : null,
+			// No rate: a set price a piece.
+			grant_cents_per_hour: f.kind === 'grant' && f.hourly ? Math.round(Number(f.grant_rate) * 100) : null,
 			// Rail passes and price locks are for everyone.
 			regions: onePerPerson(f.kind) ? undefined : f.region_rule === 'everywhere' ? { rule: 'everywhere', countries: [] } : { rule: f.region_rule, countries: parseCountries(f.region_countries) },
 			// They have their own place at the top of the shop.
@@ -98,7 +110,7 @@
 			takes_coupons: !onePerPerson(f.kind) && f.takes_coupons,
 			discount_percent: discountable(f.kind) ? num(f.discount_percent) : null,
 			discount_ends_at: discountable(f.kind) && num(f.discount_percent) != null && f.discount_ends ? new Date(f.discount_ends).toISOString() : null,
-			hcb: f.kind === 'grant' ? { ...f.hcb, expiry_days: num(f.hcb.expiry_days) } : undefined
+			hcb: f.kind === 'grant' ? { ...unlessDefault(f.hcb), expiry_days: num(f.hcb.expiry_days) } : undefined
 		};
 	}
 
@@ -127,19 +139,19 @@
 		form = {
 			...i,
 			image_url: i.image_url ?? '',
-			stipend_dollars: i.stipend_cents == null ? '' : i.stipend_cents / 100,
 			stock: i.stock ?? '',
 			max_per_user: i.max_per_user ?? '',
 			batch_size: i.batch_size ?? '',
 			batch_step: i.batch_step ?? '',
 			grant_dollars: i.grant_cents == null ? 5 : i.grant_cents / 100,
+			hourly: i.grant_cents_per_hour != null,
 			grant_rate: i.grant_cents_per_hour == null ? 6.5 : i.grant_cents_per_hour / 100,
 			region_rule: i.regions?.rule ?? 'everywhere',
 			region_countries: (i.regions?.countries ?? []).join(', '),
 			category: i.category ?? '',
 			discount_percent: i.discount_percent ?? '',
 			discount_ends: i.discount_ends_at ? local(i.discount_ends_at) : '',
-			hcb: Object.fromEntries(Object.entries({ ...blankHCB(), ...(i.hcb ?? {}) }).map(([k, v]) => [k, v ?? '']))
+			hcb: Object.fromEntries(Object.entries({ ...blankHCB(), ...(i.hcb ?? {}) }).map(([k, v]) => [k, v || HCB_DEFAULTS[k] || (v ?? '')]))
 		};
 	}
 
@@ -164,7 +176,7 @@
 					<tr class:open={opened === i.id}>
 						<td>{i.position}</td>
 						<td>{i.name}{#if i.emporium} <span class="badge warn">Emporium</span>{/if}{#if !i.takes_coupons && !onePerPerson(i.kind)} <span class="badge">No discount stamps</span>{/if}{#if regionNote(i.regions)}<div class="small muted" title={i.regions.countries.map((c) => countryName(c) ?? c).join(', ')}>{regionNote(i.regions)}</div>{/if}</td>
-						<td>{i.kind === 'ticket' ? 'rail pass' : i.kind}{i.stipend_cents ? ` (${money(i.stipend_cents)})` : ''}{i.grant_cents ? ` (${money(i.grant_cents)} pieces at ${money(i.grant_cents_per_hour)}/h)` : ''}{#if i.category}<div class="small muted">{CATEGORIES[i.category] ?? i.category}</div>{/if}</td>
+						<td>{i.kind === 'ticket' ? 'rail pass' : i.kind}{i.grant_cents ? ` (${money(i.grant_cents)} pieces${i.grant_cents_per_hour == null ? '' : ` at ${money(i.grant_cents_per_hour)}/h`})` : ''}{#if i.category}<div class="small muted">{CATEGORIES[i.category] ?? i.category}</div>{/if}</td>
 						<td>{i.price}{i.batch_step ? ` (+${i.batch_step} a batch)` : ''}{#if i.batches}<br /><span class="small muted">{batchNote(i)}</span>{/if}{#if i.discount_percent}<div class="small muted">{#if discountOver(i)}{i.discount_percent}% off ended {when(i.discount_ends_at)}{:else}<span class="badge good">{i.discount_percent}% off</span> {discounted(i.price, i.discount_percent)}{i.discount_ends_at ? ` until ${when(i.discount_ends_at)}` : ''}{/if}</div>{/if}</td>
 						<td>{i.stock ?? '∞'}</td>
 						<td>{i.max_per_user ?? '∞'}</td>
@@ -193,12 +205,17 @@
 		<h2>{editing ? `Edit ${form.name}` : 'New item'}</h2>
 		<div class="grid-halves">
 			<label class="field"><span>Kind</span>
-				<select bind:value={form.kind} disabled={!!editing}><option value="ticket">rail pass</option><option value="price_lock">price lock</option><option>physical</option><option>stipend</option><option>grant</option></select>
+				<select bind:value={form.kind} disabled={!!editing}><option value="ticket">rail pass</option><option value="price_lock">price lock</option><option>physical</option><option>grant</option></select>
 			</label>
 			<label class="field"><span>Name</span><input required bind:value={form.name} /></label>
 			{#if form.kind === 'grant'}
-				<label class="field"><span>Each piece ($)</span><input type="number" min="0.01" step="0.01" required bind:value={form.grant_dollars} /></label>
-				<label class="field"><span>Per approved hour ($) <em>sets the price</em></span><input type="number" min="0.01" step="0.01" required bind:value={form.grant_rate} /></label>
+				<label class="field"><span>Amount ($) <em>a piece; people can take several</em></span><input type="number" min="0.01" step="0.01" required bind:value={form.grant_dollars} /></label>
+				{#if form.hourly}
+					<label class="field"><span>Per approved hour ($) <em>sets the price</em></span><input type="number" min="0.01" step="0.01" required bind:value={form.grant_rate} /></label>
+				{:else}
+					<label class="field"><span>Price (tickets) <em>a piece</em></span><input type="number" min="1" required bind:value={form.price} /></label>
+				{/if}
+				<label class="check hourly"><input type="checkbox" bind:checked={form.hourly} /> Hourly rate: price it by the approved hours it's worth</label>
 			{:else}
 				<label class="field"><span>Price (tickets) {#if form.kind === 'ticket'}<em>the first batch</em>{:else if discountable(form.kind)}<em>before any discount</em>{/if}</span><input type="number" min="0" required bind:value={form.price} /></label>
 			{/if}
@@ -207,9 +224,6 @@
 				{#if num(form.discount_percent) != null}
 					<label class="field"><span>Discount ends <em>empty = until you take it off</em></span><input type="datetime-local" bind:value={form.discount_ends} /></label>
 				{/if}
-			{/if}
-			{#if form.kind === 'stipend'}
-				<label class="field"><span>Stipend ($)</span><input type="number" min="0" step="0.01" required bind:value={form.stipend_dollars} /></label>
 			{/if}
 			<label class="field"><span>Stock <em>{form.kind === 'grant' ? 'in pieces: the budget; empty = unlimited' : 'empty = unlimited'}</em></span><input type="number" min="0" bind:value={form.stock} /></label>
 			{#if form.kind === 'ticket'}
@@ -270,18 +284,18 @@
 			<fieldset class="where">
 				<legend>HCB card grant <em>how it's sent from HCB; empty uses HCB's defaults</em></legend>
 				<div class="grid-halves">
-					<label class="field"><span>Purpose <em>30 characters; empty = "Crossroads grant"</em></span><input maxlength="30" bind:value={form.hcb.purpose} /></label>
+					<label class="field"><span>Purpose <em>30 characters; empty = the item's name</em></span><input maxlength="30" bind:value={form.hcb.purpose} /></label>
 					<label class="field"><span>Expires after (days) <em>from when it's sent, up to 730; empty = HCB's default</em></span><input type="number" min="1" max="730" bind:value={form.hcb.expiry_days} /></label>
 					<label class="field"><span>Merchant lock <em>HCB merchant IDs, comma-separated</em></span><input bind:value={form.hcb.merchant_lock} /></label>
 					<label class="field"><span>Category lock <em>merchant categories, comma-separated</em></span><input placeholder="e.g. computer_software_stores" bind:value={form.hcb.category_lock} /></label>
 					<label class="field"><span>Keyword lock <em>comma-separated</em></span><input bind:value={form.hcb.keyword_lock} /></label>
 				</div>
-				<label class="field"><span>Invite message <em>in HCB's email to them</em></span><textarea rows="2" bind:value={form.hcb.invite_message}></textarea></label>
-				<label class="field"><span>Instructions <em>shown with the card</em></span><textarea rows="2" bind:value={form.hcb.instructions}></textarea></label>
+				<label class="field"><span>Invite message <em>in HCB's email to them; empty = the default</em></span><textarea rows="2" bind:value={form.hcb.invite_message}></textarea></label>
+				<label class="field"><span>Instructions <em>shown with the card; empty = the default</em></span><textarea rows="2" bind:value={form.hcb.instructions}></textarea></label>
 				<label class="check"><input type="checkbox" bind:checked={form.hcb.one_time_use} /> One-time use: the card closes after its first purchase</label>
 				<label class="check"><input type="checkbox" bind:checked={form.hcb.pre_authorization_required} /> They upload a screenshot of what they'll buy before the card works</label>
 			</fieldset>
-			<p class="small muted">People choose how many pieces; at {session.me.stamps_per_hour} tickets an hour a piece costs {Math.ceil((Number(form.grant_dollars) * session.me.stamps_per_hour) / Number(form.grant_rate)) || '–'} tickets. Grants aren't in the launch sale.</p>
+			<p class="small muted">People choose how many pieces; {fixedPrice(form) ? `a piece costs ${Number(form.price) || '–'} tickets` : `at ${session.me.stamps_per_hour} tickets an hour a piece costs ${Math.ceil((Number(form.grant_dollars) * session.me.stamps_per_hour) / Number(form.grant_rate)) || '–'} tickets`}. Grants aren't in the launch sale.</p>
 		{/if}
 		<div class="row">
 			<button class="btn primary">{editing ? 'Save' : 'Create item'}</button>
@@ -291,6 +305,8 @@
 </div>
 
 <style>
+	/* The grant pricing switch gets its own row in the form's grid. */
+	.hourly { grid-column: 1 / -1; }
 	.prices-btn { white-space: nowrap; }
 	tr.open > td, .prices-row > td { background: var(--deep); }
 	.prices-row > td { padding: 0 16px 12px; }

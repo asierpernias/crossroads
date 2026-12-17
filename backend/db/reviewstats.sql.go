@@ -244,9 +244,12 @@ select
     coalesce(sum(submissions.new_seconds) filter (where d.stage = 'pending'), 0)::bigint as seconds_first_reviewed,
     max(d.created_at)::timestamptz as last_review_at,
     -- What the dashboard and the bonuses count, in quarters: a soft reject
-    -- (a hard one its check softened included) is a quarter of a review,
-    -- and redos don't count. Same as ReviewPointsUpTo.
-    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+    -- (a hard one its check softened included) is a quarter of a review, a
+    -- final check (fraud check or HQ sign-off, since review_settings'
+    -- final_checks_half_from) half of one, and redos don't count. Same as
+    -- ReviewPointsUpTo.
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1
+        when d.stage in ('fraud_check', 'awaiting_hq') and d.created_at >= (select final_checks_half_from from review_settings) then 2 else 4 end)
         filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
 join users on users.id = d.actor_id
@@ -329,7 +332,8 @@ const reviewsPerDay = `-- name: ReviewsPerDay :many
 select
     to_char(d.created_at at time zone 'America/New_York', 'YYYY-MM-DD')::text as day,
     count(*)::bigint as reviews,
-    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1
+        when d.stage in ('fraud_check', 'awaiting_hq') and d.created_at >= (select final_checks_half_from from review_settings) then 2 else 4 end)
         filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
 left join hard_reject_checks c on c.ship_event_id = d.id

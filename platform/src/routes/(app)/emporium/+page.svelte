@@ -48,7 +48,9 @@
 	const goods = $derived((items ?? []).filter((i) => i.kind !== 'grant'));
 	// When every grant pays the same, the rate is said once, over them all.
 	const sharedRate = $derived(
-		grants.length > 0 && grants.every((g) => g.grant_cents_per_hour === grants[0].grant_cents_per_hour && g.grant_cents === grants[0].grant_cents)
+		grants.length > 0 &&
+			grants[0].grant_cents_per_hour != null &&
+			grants.every((g) => g.grant_cents_per_hour === grants[0].grant_cents_per_hour && g.grant_cents === grants[0].grant_cents)
 			? grants[0]
 			: null
 	);
@@ -63,8 +65,9 @@
 		'$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
 	// What n pieces of a grant cost: the stamps for the approved hours they're
-	// worth, rounded up, as the backend charges (api/shop.go grantPrice).
-	const grantPrice = (g, n) => Math.ceil((n * g.grant_cents * rate) / g.grant_cents_per_hour);
+	// worth, rounded up, or, for a grant without a rate, its price a piece, as
+	// the backend charges (api/shop.go grantPrice).
+	const grantPrice = (g, n) => (g.grant_cents_per_hour == null ? n * g.price : Math.ceil((n * g.grant_cents * rate) / g.grant_cents_per_hour));
 	// The most pieces they could get now: what they can afford, what's left, and 200 at once.
 	function mostPieces(g) {
 		let n = Math.min(200, g.stock ?? 200);
@@ -179,7 +182,8 @@
 				<div class="grant-text">
 					<CouponSpot {coupons} item={g} />
 					<h3 id="grant-{g.id}">{g.name}</h3>
-					{#if !sharedRate}<p class="rate"><b>{dollars(g.grant_cents_per_hour)}</b> for every approved hour, in {dollars(g.grant_cents)} pieces.</p>{/if}
+					{#if g.grant_cents_per_hour == null}<p class="rate"><b>{dollars(g.grant_cents)}</b> for {g.price} stamps, as many as you like.</p>
+					{:else if !sharedRate}<p class="rate"><b>{dollars(g.grant_cents_per_hour)}</b> for every approved hour, in {dollars(g.grant_cents)} pieces.</p>{/if}
 					{#if g.description}<p class="muted">{g.description}</p>{/if}
 					{#if g.stock != null}<p class="small muted">{dollars(g.stock * g.grant_cents)} left in the pot.</p>{/if}
 				</div>
@@ -274,7 +278,7 @@
 			</dl>
 			{#if item.coupon}<p class="small">Your {item.coupon.type.name} stamp takes {item.coupon.percent}% off. Buying this uses it up.</p>{/if}
 			{#if item.kind === 'grant'}
-				<p class="small">That's {stampHours(pending.price, rate)} of approved time at {dollars(item.grant_cents_per_hour)} an hour. We'll send it once an admin processes the order.</p>
+				<p class="small">That's {stampHours(pending.price, rate)} of approved time{item.grant_cents_per_hour == null ? '' : ` at ${dollars(item.grant_cents_per_hour)} an hour`}. We'll send it once an admin processes the order.</p>
 			{/if}
 			{#if ticketAfter(pending.price)}
 				{@const short = ticketAfter(pending.price)}

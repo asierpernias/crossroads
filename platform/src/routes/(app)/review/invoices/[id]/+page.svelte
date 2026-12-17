@@ -64,7 +64,7 @@
 				{#each inv.lines as l}
 					<tr>
 						<td>{day(l.day)}</td>
-						<td>{l.soft_reject ? 'Soft rejects' : l.crunch ? 'Reviews, crunch rate' : 'Reviews'}{l.lead ? ', first place (1.1×)' : ''}</td>
+						<td>{l.soft_reject ? 'Soft rejects' : (l.final_check ? 'Final checks (half a review)' : 'Reviews') + (l.crunch ? ', crunch rate' : '')}{l.lead ? ', first place (1.1×)' : ''}</td>
 						<td class="num">{l.reviews}</td>
 						<td class="num">{money(l.cents)}</td>
 						<td class="num">{money(l.amount)}</td>
