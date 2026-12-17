@@ -84,9 +84,24 @@ func StaffScope(scope string) bool {
 	return false
 }
 
+// ParticipantAssistants turns the MCP server, access tokens and the assistant
+// prompts on for participants. Off for now: only staff (reviewers and admins)
+// have them. Turning it off doesn't delete anyone's tokens; they just stop
+// working until it's on again.
+var ParticipantAssistants = false
+
+// AssistantsAllowed says whether someone with role can use the MCP server and
+// the assistant prompts at all.
+func AssistantsAllowed(role db.UserRole) bool {
+	return ParticipantAssistants || role == db.UserRoleReviewer || role.IsAdmin()
+}
+
 // ScopeAllowed says whether someone with role can use scope: the same roles
 // the routes behind it need (api.Routes).
 func ScopeAllowed(role db.UserRole, scope string) bool {
+	if !AssistantsAllowed(role) {
+		return false
+	}
 	switch scope {
 	case ScopeReviewRead, ScopeReviewWrite:
 		return role == db.UserRoleReviewer || role.IsAdmin()

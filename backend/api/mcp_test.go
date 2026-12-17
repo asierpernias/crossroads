@@ -25,7 +25,9 @@ type createdToken struct {
 	Error  string   `json:"error"`
 }
 
-// mcpEnv is env with auth.LoadAccessToken in front, as main.go has it.
+// mcpEnv is env with auth.LoadAccessToken in front, as main.go has it, and
+// assistants turned on for participants (auth.ParticipantAssistants), which
+// most of these tests are about. TestAssistantsStaffOnly turns them off.
 type mcpEnv struct {
 	*env
 	router http.Handler
@@ -33,6 +35,8 @@ type mcpEnv struct {
 
 func newMCPEnv(t *testing.T) *mcpEnv {
 	e := newEnv(t)
+	auth.ParticipantAssistants = true
+	t.Cleanup(func() { auth.ParticipantAssistants = false })
 	a := &auth.Auth{Queries: e.queries}
 	r := chi.NewRouter()
 	r.Use(a.LoadAccessToken)
@@ -475,4 +479,31 @@ func TestAssistantPrompts(t *testing.T) {
 	if !strings.Contains(string(reply.Result), "create_project") || !strings.Contains(string(reply.Result), "ship_project") {
 		t.Errorf("prompts/list: %s", reply.Result)
 	}
+}
+
+// While auth.ParticipantAssistants is off, participants can't make a token,
+// get a prompt or use one they already had; staff still can.
+func TestAssistantsStaffOnly(t *testing.T) {
+	e := newMCPEnv(t)
+	participant := e.newUser(t, "UPARTOFF")
+	reviewer := e.newUser(t, "UREVOFF")
+	if _, err := e.pool.Exec(context.Background(), "update users set role = 'reviewer' where id = $1", reviewer.ID); err != nil {
+		t.Fatal(err)
+	}
+	reviewer.Role = db.UserRoleReviewer
+	old := e.newToken(t, participant, "projects:write")
+	auth.ParticipantAssistants = false
+
+	var out createdToken
+	e.mustCall(t, participant, http.StatusForbidden, "POST", "/api/access-tokens", map[string]any{"name": "Claude Code"}, &out)
+	e.mustCall(t, participant, http.StatusForbidden, "GET", "/api/assistant-prompts/create_project", nil, nil)
+	if rec := e.post(t, old, nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); rec.Code != http.StatusForbidden {
+		t.Errorf("a participant's old token got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	token := e.newToken(t, reviewer, "projects:write")
+	if text, isErr := e.tool(t, token, "whoami", map[string]any{}); isErr {
+		t.Errorf("reviewer's whoami: %s", text)
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/assistant-prompts/create_project", nil, nil)
 }

@@ -35,6 +35,10 @@ const (
 
 var tokenDays = []int{1, 7, 30, 90}
 
+// assistantsStaffOnly is the answer to a participant who reaches for the MCP
+// server, a token or a prompt (auth.AssistantsAllowed).
+const assistantsStaffOnly = "AI assistants are only for Crossroads staff for now."
+
 // staffTokenDays is the longest a token with a staff scope (review, admin,
 // superadmin) lasts: it can do more, so it should be short-lived.
 const staffTokenDays = 7
@@ -103,6 +107,10 @@ func (a *API) createAccessToken(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	if auth.Token(r.Context()) != nil {
 		respond.Error(w, http.StatusForbidden, "Access tokens can't make access tokens.")
+		return
+	}
+	if !auth.AssistantsAllowed(user.Role) {
+		respond.Error(w, http.StatusForbidden, assistantsStaffOnly)
 		return
 	}
 	var body struct {
@@ -239,6 +247,10 @@ func (a *API) mcpURL() string {
 // person has a token it could be connected with.
 func (a *API) assistantPromptRoute(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
+	if !auth.AssistantsAllowed(user.Role) {
+		respond.Error(w, http.StatusForbidden, assistantsStaffOnly)
+		return
+	}
 	name := chi.URLParam(r, "name")
 	i := slices.IndexFunc(assistantPrompts, func(p assistantPrompt) bool { return p.name == name })
 	if i < 0 {
