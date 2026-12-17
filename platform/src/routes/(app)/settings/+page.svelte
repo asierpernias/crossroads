@@ -52,7 +52,7 @@
 			needs a picture you've put up yourself, not Slack's default.
 		</p>
 	</div>
-	<AssistantSettings />
+	{#if session.me.assistants}<AssistantSettings />{/if}
 </div>
 
 <style>

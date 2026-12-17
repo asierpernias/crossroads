@@ -411,13 +411,17 @@ type MeJSON struct {
 	// Whether other people can see their profile: not until they've been
 	// told profiles are public and said to go ahead (api.goPublic).
 	ProfilePublic bool `json:"profile_public"`
+	// Whether they can use an AI assistant through the MCP server, and see the
+	// prompts and Settings for it (AssistantsAllowed): staff only for now.
+	Assistants bool `json:"assistants"`
 }
 
 func ToMeJSON(user *db.User) MeJSON {
 	admin, reviewer := user.Role.IsAdmin(), user.Role == db.UserRoleReviewer
 	return MeJSON{user.ID, user.Name, user.Email, user.SlackID, user.Role, user.Stamps, user.VerificationStatus, user.YswsEligible, nullableJSON(user.Address),
 		admin || reviewer && user.CanReview, admin || reviewer && user.CanFraudReview, admin || reviewer && user.CanHqReview,
-		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage, user.ProfilePublicAt != nil}
+		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage, user.ProfilePublicAt != nil,
+		AssistantsAllowed(user.Role)}
 }
 
 // Me responds with the signed-in user. Wrap it in RequireUser.

@@ -1,5 +1,7 @@
 # The Crossroads MCP server and assistant prompts
 
+**Staff only for now.** `auth.ParticipantAssistants` is `false`, so only reviewers and admins can make a token, get a prompt or use the server (`auth.AssistantsAllowed`); `/api/me` says so in `assistants`, and the site hides the prompts and Settings → AI assistants from everyone else. A participant's existing token is refused (`403`) until the switch is on again; it isn't deleted. Turn it on to give participants what's described below.
+
 Anyone can let their own AI assistant (Claude Code, Codex, Cursor, VS Code and others that speak MCP) use Crossroads as them. A participant's can create a project from the repo it's open in, fill in its details, ship it once they say yes, and do what they'd do on the rest of the site; a reviewer's or an admin's can do what their role can, from the review queue to the admin pages. Two pieces:
 
 - **The MCP server** at `POST /api/mcp` (`backend/api/mcp.go`), signed in with an **access token** each person makes in Settings → AI assistants (`backend/api/assistant.go`, `backend/auth/tokens.go`, `platform/src/lib/AssistantSettings.svelte`).

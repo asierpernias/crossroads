@@ -9,6 +9,7 @@
 	import { PROJECT_CATEGORIES, hours, inReview } from './format.js';
 	import ImageDrop from './ImageDrop.svelte';
 	import AssistantPrompt from './AssistantPrompt.svelte';
+	import { session } from './session.svelte.js';
 
 	let { project: projectProp = null } = $props();
 	// The form starts from the project once; edits live in the fields below.
@@ -119,7 +120,7 @@
 			</div>
 		</section>
 
-		{#if !editing}<AssistantPrompt kind="create_project" />{/if}
+		{#if !editing && session.me?.assistants}<AssistantPrompt kind="create_project" />{/if}
 
 		<section class="card-grey stack">
 			<div class="f-label">Hackatime Project(s)</div>

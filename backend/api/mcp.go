@@ -104,6 +104,10 @@ func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnauthorized, "Connect with a Crossroads access token.")
 		return
 	}
+	if !auth.AssistantsAllowed(auth.User(r.Context()).Role) {
+		respond.Error(w, http.StatusForbidden, assistantsStaffOnly)
+		return
+	}
 	if origin := r.Header.Get("Origin"); origin != "" && !a.sameSite(origin) {
 		respond.Error(w, http.StatusForbidden, "That request came from another site.")
 		return
