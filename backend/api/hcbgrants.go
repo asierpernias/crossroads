@@ -19,6 +19,7 @@ package api
 // (main.go); tests use a fake one.
 
 import (
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -59,6 +60,10 @@ const (
 	// How long a grant order waits before automatic sending sends it, so
 	// there's a day to cancel it.
 	hcbAutoHold = 24 * time.Hour
+	// What a card grant's email and card say when its item doesn't set them.
+	// ShopItems.svelte shows the same text.
+	hcbDefaultInviteMessage = "Thank you for participating in Crossroads!"
+	hcbDefaultInstructions  = "Only use this to buy the item(s) it's for, and make sure you add your receipt!"
 	// A grant still sending after this is taken to be stuck: the server
 	// stopped partway. An admin can settle it like an unknown one.
 	hcbStuckAfter  = 5 * time.Minute
@@ -401,8 +406,8 @@ func cardGrantRequest(email string, amount int64, itemName string, gs db.HcbGran
 		MerchantLock:             deref(gs.MerchantLock),
 		CategoryLock:             deref(gs.CategoryLock),
 		KeywordLock:              deref(gs.KeywordLock),
-		InviteMessage:            deref(gs.InviteMessage),
-		Instructions:             deref(gs.Instructions),
+		InviteMessage:            cmp.Or(deref(gs.InviteMessage), hcbDefaultInviteMessage),
+		Instructions:             cmp.Or(deref(gs.Instructions), hcbDefaultInstructions),
 		OneTimeUse:               gs.OneTimeUse,
 		PreAuthorizationRequired: gs.PreAuthorizationRequired,
 	}
@@ -999,8 +1004,10 @@ func (a *API) adminHCBGrantMatches(w http.ResponseWriter, r *http.Request) {
 // ---- Per-item settings ----
 
 // hcbGrantSettingsJSON is how a grant item's card grants are set up on HCB,
-// in a shop item's "hcb". Empty strings and null use HCB's defaults; the
-// purpose defaults to the item's name (hcbPurpose). Locks are
+// in a shop item's "hcb". Empty strings and null use HCB's defaults, except
+// that the purpose defaults to the item's name (hcbPurpose) and the invite
+// message and instructions to Crossroads' own (hcbDefaultInviteMessage,
+// hcbDefaultInstructions). Locks are
 // comma-separated: merchant IDs, category names (e.g.
 // "grocery_stores_supermarkets") or keywords.
 type hcbGrantSettingsJSON struct {

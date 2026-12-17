@@ -12,10 +12,20 @@
 	let msg = $state(null);
 	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, hourly: false, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, discount_percent: '', discount_ends: '', hcb: blankHCB() });
 	// How a grant's HCB card grants are set up (backend/api/hcbgrants.go).
-	// Empty uses HCB's defaults; the purpose defaults to the item's name.
+	// Empty uses HCB's defaults; the purpose defaults to the item's name, and
+	// the invite message and instructions to Crossroads' own, which the form
+	// starts with. Saved unchanged, they're sent empty, so the item keeps
+	// following the defaults (hcbDefaultInviteMessage and
+	// hcbDefaultInstructions in backend/api/hcbgrants.go).
+	const HCB_DEFAULTS = {
+		invite_message: 'Thank you for participating in Crossroads!',
+		instructions: "Only use this to buy the item(s) it's for, and make sure you add your receipt!"
+	};
 	function blankHCB() {
-		return { purpose: '', merchant_lock: '', category_lock: '', keyword_lock: '', invite_message: '', instructions: '', expiry_days: '', one_time_use: false, pre_authorization_required: false };
+		return { purpose: '', merchant_lock: '', category_lock: '', keyword_lock: '', ...HCB_DEFAULTS, expiry_days: '', one_time_use: false, pre_authorization_required: false };
 	}
+	const unlessDefault = (h) =>
+		Object.fromEntries(Object.entries(h).map(([k, v]) => [k, k in HCB_DEFAULTS && String(v).trim() === HCB_DEFAULTS[k] ? '' : v]));
 	// An item's own discount (backend/api/sale.go): not for rail passes,
 	// price locks or grants.
 	const discountable = (kind) => kind === 'physical';
@@ -100,7 +110,7 @@
 			takes_coupons: !onePerPerson(f.kind) && f.takes_coupons,
 			discount_percent: discountable(f.kind) ? num(f.discount_percent) : null,
 			discount_ends_at: discountable(f.kind) && num(f.discount_percent) != null && f.discount_ends ? new Date(f.discount_ends).toISOString() : null,
-			hcb: f.kind === 'grant' ? { ...f.hcb, expiry_days: num(f.hcb.expiry_days) } : undefined
+			hcb: f.kind === 'grant' ? { ...unlessDefault(f.hcb), expiry_days: num(f.hcb.expiry_days) } : undefined
 		};
 	}
 
@@ -141,7 +151,7 @@
 			category: i.category ?? '',
 			discount_percent: i.discount_percent ?? '',
 			discount_ends: i.discount_ends_at ? local(i.discount_ends_at) : '',
-			hcb: Object.fromEntries(Object.entries({ ...blankHCB(), ...(i.hcb ?? {}) }).map(([k, v]) => [k, v ?? '']))
+			hcb: Object.fromEntries(Object.entries({ ...blankHCB(), ...(i.hcb ?? {}) }).map(([k, v]) => [k, v || HCB_DEFAULTS[k] || (v ?? '')]))
 		};
 	}
 
@@ -280,8 +290,8 @@
 					<label class="field"><span>Category lock <em>merchant categories, comma-separated</em></span><input placeholder="e.g. computer_software_stores" bind:value={form.hcb.category_lock} /></label>
 					<label class="field"><span>Keyword lock <em>comma-separated</em></span><input bind:value={form.hcb.keyword_lock} /></label>
 				</div>
-				<label class="field"><span>Invite message <em>in HCB's email to them</em></span><textarea rows="2" bind:value={form.hcb.invite_message}></textarea></label>
-				<label class="field"><span>Instructions <em>shown with the card</em></span><textarea rows="2" bind:value={form.hcb.instructions}></textarea></label>
+				<label class="field"><span>Invite message <em>in HCB's email to them; empty = the default</em></span><textarea rows="2" bind:value={form.hcb.invite_message}></textarea></label>
+				<label class="field"><span>Instructions <em>shown with the card; empty = the default</em></span><textarea rows="2" bind:value={form.hcb.instructions}></textarea></label>
 				<label class="check"><input type="checkbox" bind:checked={form.hcb.one_time_use} /> One-time use: the card closes after its first purchase</label>
 				<label class="check"><input type="checkbox" bind:checked={form.hcb.pre_authorization_required} /> They upload a screenshot of what they'll buy before the card works</label>
 			</fieldset>

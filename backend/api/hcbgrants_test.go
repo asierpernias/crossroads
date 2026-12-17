@@ -282,7 +282,7 @@ func TestSendHCBGrantByHand(t *testing.T) {
 	}
 	want := time.Now().UTC().AddDate(0, 0, 90).Format(time.DateOnly)
 	if s := sent[0]; s.AmountCents != 1500 || s.Email != "buyer@example.com" || s.Purpose != "Crossroads project" ||
-		s.MerchantLock != "m1,m2" || !s.OneTimeUse || s.ExpirationAt != want || s.InviteMessage != "Here's your grant!" {
+		s.MerchantLock != "m1,m2" || !s.OneTimeUse || s.ExpirationAt != want || s.InviteMessage != "Here's your grant!" || s.Instructions != "Only use this to buy the item(s) it's for, and make sure you add your receipt!" {
 		t.Errorf("HCB got %+v", s)
 	}
 	list := e.adminOrders(t, admin)
@@ -295,9 +295,11 @@ func TestSendHCBGrantByHand(t *testing.T) {
 	// Sending them again does nothing.
 	e.mustCall(t, admin, http.StatusConflict, "POST", "/api/admin/hcb/grants", map[string]any{"order_ids": orders}, nil)
 
-	// The other item's settings are HCB's defaults, with its name as the purpose.
+	// The other item's settings are HCB's defaults, with its name as the
+	// purpose and Crossroads' own invite message and instructions.
 	e.mustCall(t, admin, http.StatusOK, "POST", "/api/admin/hcb/grants", map[string]any{"order_ids": []int64{otherOrder}}, &g)
-	if s := fake.grants()[1]; s.Purpose != "Other grant" || s.ExpirationAt != "" || s.MerchantLock != "" || s.AmountCents != 500 {
+	if s := fake.grants()[1]; s.Purpose != "Other grant" || s.ExpirationAt != "" || s.MerchantLock != "" || s.AmountCents != 500 ||
+		s.InviteMessage != "Thank you for participating in Crossroads!" || s.Instructions != "Only use this to buy the item(s) it's for, and make sure you add your receipt!" {
 		t.Errorf("HCB got %+v", s)
 	}
 
