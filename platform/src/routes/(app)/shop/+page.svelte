@@ -99,8 +99,9 @@
 
 	// Grants (when they're in the shop, not the Emporium) come in pieces. n
 	// pieces cost the tickets for the approved hours they're worth, rounded
-	// up, as the backend charges (api/shop.go grantPrice).
-	const grantPrice = (g, n) => Math.ceil((n * g.grant_cents * rate) / g.grant_cents_per_hour);
+	// up, or, for a grant without a rate (a travel stipend), its price a
+	// piece, as the backend charges (api/shop.go grantPrice).
+	const grantPrice = (g, n) => (g.grant_cents_per_hour == null ? n * g.price : Math.ceil((n * g.grant_cents * rate) / g.grant_cents_per_hour));
 	// The most pieces they could get now: what they can afford, what's left, and 200 at once.
 	function mostPieces(g) {
 		let n = Math.min(200, g.stock ?? 200);
@@ -291,7 +292,7 @@
 						</div>
 						<div class="info">
 							<h3 class="item-name">{item.name}</h3>
-							<span class="price">{dollars(item.grant_cents_per_hour)} per approved hour</span>
+							<span class="price">{item.grant_cents_per_hour == null ? `${dollars(item.grant_cents)} for ${item.price} tickets` : `${dollars(item.grant_cents_per_hour)} per approved hour`}</span>
 							{#if item.description}<p class="desc">{item.description}</p>{/if}
 							{#if item.stock != null}<span class="small muted">{dollars(item.stock * item.grant_cents)} left in the pot.</span>{/if}
 						</div>
@@ -411,7 +412,7 @@
 					lock doesn't hold a pass for you: if they sell out before you buy one, you get these {pending.price} tickets back.
 				</p>
 			{:else if pending.kind === 'grant'}
-				<p class="small">That's {inHours(pending.price)} of approved time at {dollars(pending.grant_cents_per_hour)} an hour. We'll send it once an admin processes the order.</p>
+				<p class="small">That's {inHours(pending.price)} of approved time{pending.grant_cents_per_hour == null ? '' : ` at ${dollars(pending.grant_cents_per_hour)} an hour`}. We'll send it once an admin processes the order.</p>
 			{/if}
 			{#if pending.kind !== 'ticket' && pending.kind !== 'price_lock' && short}
 				<p class="callout warn">Your rail pass costs {ticket.price}. After this you'd need {short} more tickets (about {hoursFor(short)} approved hours) to buy it.</p>

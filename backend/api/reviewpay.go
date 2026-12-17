@@ -8,7 +8,8 @@ package api
 // soften it), times the multiplier.
 //
 // The multiplier: a review that leaves its reviewer with more reviews that
-// week (Monday to Sunday, Eastern; a soft reject is a quarter of one) than
+// week (Monday to Sunday, Eastern; a soft reject is a quarter of one, a
+// final check half) than
 // anyone else pays 1.1x. It's settled when the review is made and never
 // changes, whoever ends up leading the week. It counts from review_settings'
 // bonuses_from.

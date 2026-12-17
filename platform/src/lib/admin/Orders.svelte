@@ -8,7 +8,7 @@
 	// shows grant orders with this and grants, telling it when they change.
 	let { grants = false, onchange = () => {} } = $props();
 
-	const KINDS = grants ? { grant: 'grant' } : { physical: 'physical', stipend: 'stipend', ticket: 'rail pass', price_lock: 'price lock' };
+	const KINDS = grants ? { grant: 'grant' } : { physical: 'physical', ticket: 'rail pass', price_lock: 'price lock' };
 	const kindLabel = (k) => KINDS[k] ?? k;
 
 	let status = $state('pending');

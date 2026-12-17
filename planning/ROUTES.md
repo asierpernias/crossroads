@@ -41,7 +41,7 @@ type SubmissionStatus = "pending" | "final_check" | "approved" | "rejected";
 type ReviewStatus = "pending" | "fraud_check" | "awaiting_hq" | "approved" | "rejected";
 type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 type Effect = "none" | "priority_review" | "stamp_multiplier" | "shop_discount";
-type ShopItemKind = "ticket" | "price_lock" | "physical" | "stipend";
+type ShopItemKind = "ticket" | "price_lock" | "physical" | "grant"; // "stipend" is gone: migration 74 made them grants
 type OrderStatus = "pending" | "fulfilled" | "cancelled";
 
 interface Me {
@@ -172,7 +172,7 @@ interface ShopItem {
   description: string;
   image_url: string | null;
   price: number;                // stamps; in GET /api/shop/items, what they'd pay now: a ticket's batch (see below), the sale price, less a discount stamp
-  stipend_cents: number | null; // stipends only
+  stipend_cents: number | null; // always null since migration 74
   stock: number | null;         // left in stock; null is unlimited
   max_per_user: number | null;  // null is unlimited; tickets and price locks are always 1
   active: boolean;
@@ -568,7 +568,7 @@ type Reviewer = {
 };
 ```
 
-Picks are blind: `reviewers` has no counts, and `pick` only says how their own pick is doing. `points` is what the reviewers' dashboard counts (a soft reject is 0.25, redos don't count), less first reviews that were sent back. `underdog` is whether the reviewer won none of the three weeks before, which makes the box for picking them the underdog box; it's `null` from Monday midnight until last week's results come out at 9 AM, since it would give them away.
+Picks are blind: `reviewers` has no counts, and `pick` only says how their own pick is doing. `points` is what the reviewers' dashboard counts (a soft reject is 0.25, a final check 0.5, redos don't count), less first reviews that were sent back. `underdog` is whether the reviewer won none of the three weeks before, which makes the box for picking them the underdog box; it's `null` from Monday midnight until last week's results come out at 9 AM, since it would give them away.
 
 A reviewer who hasn't written a tagline gets one of four stock ones ("in it to win it", "big fan of bugs and mice", "reviewer extraordinaire", "born to review"), always the same one for the same reviewer.
 
@@ -641,7 +641,7 @@ A second shop, hidden from everyone but reviewers, admins, and people an admin l
 
 **Regions**: an item can go everywhere (the default), `only` to some countries, or everywhere `except` some, set with `"regions": {"rule": "except", "countries": ["IN"]}` when creating or editing it. Codes are ISO 3166-1 alpha-2, in any case. The shop and the Emporium leave out items that can't go to the country of the person's Hack Club address, and buying one is a `422`; so is sending a physical item to a typed address whose country is a code it can't go to. With no address, or a country that isn't a code, everything shows. `422` for an unknown rule, a non-code, `only`/`except` without countries, or a rule on a rail pass or price lock.
 
-**Grants** (kind `grant`, in the shop or the Emporium by `emporium`, which is false unless set) are money for a project, sold in pieces: `grant_cents` a piece (default $5) at `grant_cents_per_hour` of approved time (default $6.50). A piece costs the stamps for the hours it's worth, rounded up, so with `STAMPS_PER_HOUR=30` a $5 piece is 24 stamps and $50 is 231. Buy them with `{"quantity": 10}` (1 to 200 pieces). `stock` counts pieces, so it caps the whole budget. The order's `grant_cents` is what it's worth; Airtable gets it in Stipend. Grants aren't in the launch sale. Migration 44 dropped the rule that kept them in the Emporium.
+**Grants** (kind `grant`, in the shop or the Emporium by `emporium`, which is false unless set) are money for a project, sold in pieces: `grant_cents` a piece (default $5), each costing `price`, unless the grant has an hourly rate. With `grant_cents_per_hour` set (null unless given), a piece instead costs the stamps for the approved hours it's worth, rounded up, so at $6.50 an hour with `STAMPS_PER_HOUR=30` a $5 piece is 24 stamps and $50 is 231. Travel stipends became set-price grants in migration 74, each piece the whole stipend, at the price it had. Pending orders of one grant item go out together as an HCB card grant whose purpose is the item's name (cut to 30 characters), unless its HCB settings give one. Buy them with `{"quantity": 10}` (1 to 200 pieces). `stock` counts pieces, so it caps the whole budget. The order's `grant_cents` is what it's worth; Airtable gets it in Stipend. Grants aren't in the launch sale. Migration 44 dropped the rule that kept them in the Emporium.
 
 Admins let someone in with `PATCH /api/admin/users/{id}` `{"emporium_access": true, "emporium_note": "for Tiny Compiler"}`, and out with `false`, from the People tab or a ship's review page.
 
@@ -658,7 +658,7 @@ Buys one. For physical items, the body can give a shipping address:
 }
 ```
 
-If it's left out, the address they gave Hack Club Auth is used. Name, `line_1`, city and country are required. Tickets and stipends take no body.
+If it's left out, the address they gave Hack Club Auth is used. Name, `line_1`, city and country are required. Tickets take no body.
 
 Buying needs a verified identity that Hack Club Auth says is eligible for YSWS programs. If what was saved at sign-in doesn't say that, the backend asks Hack Club Auth again first.
 
@@ -745,7 +745,7 @@ Priority review first, then oldest first. `422` for an unknown stage. `POST /api
 
 The dashboard at the top of the queue: this week's leaderboard and the all-time one, and how the queue is doing. A **review** is one decision on a ship, its timeline event: approving or rejecting at the first review, passing or rejecting at the fraud check, signing off or rejecting at HQ, or sending back. Comments, notes and edits aren't reviews, and Sidekick decisions count the same. The admin's pay view below counts the same way. Weeks run Monday 12:00 AM to Monday 12:00 AM Eastern.
 
-The dashboard shows **points** instead, which the bonuses count too: a soft reject (a hard one its check softened included) is a quarter of a review, and redos don't count. `reviews` stays the plain count.
+The dashboard shows **points** instead, which the bonuses count too: a soft reject (a hard one its check softened included) is a quarter of a review, a final check (any other decision at the fraud check or HQ sign-off, made since `review_settings.final_checks_half_from`, migration 73) is half of one, and redos don't count. `reviews` stays the plain count.
 
 ```ts
 {
@@ -952,7 +952,7 @@ interface AdminUser {
 
 ### Reviewer pay
 
-Each review is worth 4 tickets or 60¢, or a crunch period's rate if it was made in one (the highest if two overlap); a soft reject 1 ticket or 15¢ (before Nov 25, 2026 at 10:30 AM Eastern it was a full review); a hard reject a full review once its check upholds it, and a soft reject if the check doesn't. A review is what the review stats count, except redos (a reviewer changing a review sent back to them, migration 39). A reviewer's first 10 reviews are a trial, worth 45 tickets together, paid when an admin passes it after looking them over; nothing else of theirs is paid until then. Everyone with more than 10 reviews when this began passed (migration 47), and anyone some of whose first 10 were paid the old way has no trial. Each review's pay is fixed when it's made (`review_pay`, migration 52): the full and soft-reject rates at the time, and the 1.1x first-place multiplier if it earned it. Its worth is the rate for what it turned out to be, times the multiplier. Each day's unpaid reviews are rounded once, half up, and shared out over them (3 at 4.4 tickets make 13), so a payment or invoice adds up exactly. Adding, changing or removing a crunch period reprices the unpaid, uninvoiced reviews in its time; otherwise rates never change once a review is made. What each review was paid is kept with it (`review_payment_events.amount`). Days are Eastern. Code: `backend/api/compensation.go`.
+Each review is worth 4 tickets or 60¢, or a crunch period's rate if it was made in one (the highest if two overlap); a soft reject 1 ticket or 15¢ (before Nov 25, 2026 at 10:30 AM Eastern it was a full review); a final check (any other decision at the fraud check or HQ sign-off) half a full review's rate, since `review_settings.final_checks_half_from` (migration 73, when it was deployed; earlier ones were full reviews); a hard reject a full review once its check upholds it, and a soft reject if the check doesn't. A review is what the review stats count, except redos (a reviewer changing a review sent back to them, migration 39). A reviewer's first 10 reviews are a trial, worth 45 tickets together, paid when an admin passes it after looking them over; nothing else of theirs is paid until then. Everyone with more than 10 reviews when this began passed (migration 47), and anyone some of whose first 10 were paid the old way has no trial. Each review's pay is fixed when it's made (`review_pay`, migration 52): the full and soft-reject rates at the time, and the 1.1x first-place multiplier if it earned it. Its worth is the rate for what it turned out to be, times the multiplier. Each day's unpaid reviews are rounded once, half up, and shared out over them (3 at 4.4 tickets make 13), so a payment or invoice adds up exactly. Adding, changing or removing a crunch period reprices the unpaid, uninvoiced reviews in its time; otherwise rates never change once a review is made. What each review was paid is kept with it (`review_payment_events.amount`). Days are Eastern. Code: `backend/api/compensation.go`.
 
 **Reviewers** (`/api/review/...`, anyone who can review):
 
@@ -1113,7 +1113,7 @@ interface Milestone { id: number; name: string; approved_seconds: number; box_ty
   "price": 1800, "stipend_cents": null, "stock": null, "max_per_user": 1, "active": true }
 ```
 
-`kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends need `stipend_cents`, and nothing else can have it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `category` is one of `peripherals`, `everyday` (everyday items), `games` (games and consoles) or `hardware` (hardware supplies), or null; rail passes and price locks can't have one (`422`). `stock`, `max_per_user`, `image_url` and `category` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
+`kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends are grants now: `kind: "stipend"` is refused. Grants need `grant_cents` (default $5); `price` is what a piece costs, unless `grant_cents_per_hour` is set, which works the price out from it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `category` is one of `peripherals`, `everyday` (everyday items), `games` (games and consoles) or `hardware` (hardware supplies), or null; rail passes and price locks can't have one (`422`). `stock`, `max_per_user`, `image_url` and `category` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
 
 **`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop. `takes_coupons` (default true) says whether discount stamps go on it; it's ignored for rail passes and price locks, which never take them, and migration 54 unticked travel stipends. Discount stamps stuck on an item go back in their owners' boxes when it's taken out, unticked, made a rail pass or price lock, or moved in or out of the Emporium or given different regions.
 

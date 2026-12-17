@@ -132,7 +132,7 @@
 	function lines(day) {
 		const d = byDay.get(day);
 		if (!d) return [];
-		const out = [[plural(d.reviews, 'review'), d.soft_rejects && plural(d.soft_rejects, 'soft reject')].filter(Boolean).join(', ')];
+		const out = [[plural(d.reviews, 'review'), d.soft_rejects && plural(d.soft_rejects, 'soft reject'), d.final_checks && plural(d.final_checks, 'final check')].filter(Boolean).join(', ')];
 		out.push([d.paid && `${d.paid} paid`, d.owed && `${d.owed} not paid yet`, d.invoiced && `${d.invoiced} on an invoice`,
 			d.held && `${d.held} waiting for an HQ check`, d.trial && `${d.trial} trial`].filter(Boolean).join(', '));
 		const worth = [d.tickets && tickets(d.tickets), d.cents && money(d.cents)].filter(Boolean).join(' + ');
@@ -330,6 +330,7 @@
 						A review: <b>{tickets(data.rates.tickets)}</b> or <b>{money(data.rates.cents)}</b>.
 						A soft reject (the maker can fix the project and ship it again): {tickets(data.rates.soft_tickets)} or {money(data.rates.soft_cents)}.
 						A hard reject (for fraud: the project can't be shipped again) is paid as a full review once HQ or an admin agrees with it.
+						A final check (a decision at the fraud check or HQ sign-off) is half a review.
 						A review made while you're alone in first place for the week pays <b>{data.rates.lead_pct / 100}×</b>; each day's pay is rounded once.
 						Each review keeps the rate it was made at.
 					</p>

@@ -55,7 +55,7 @@ select exists (
 -- name: DerbyStandings :many
 -- Every opted-in reviewer's reviews in [starts, ends), the most first. It
 -- counts as the dashboard does (ReviewerStats' quarters: a soft reject is a
--- quarter of a review, and redos don't count), except that a first review
+-- quarter of a review, a final check half of one, and redos don't count), except that a first review
 -- that was later sent back doesn't count at all. Reviewers without any are
 -- listed with zeroes.
 select
@@ -63,7 +63,8 @@ select
     count(d.id)::bigint as reviews,
     count(d.id) filter (where d.stage = 'pending')::bigint as first_reviews,
     coalesce(sum(submissions.new_seconds) filter (where d.stage = 'pending'), 0)::bigint as seconds_first_reviewed,
-    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1
+        when d.stage in ('fraud_check', 'awaiting_hq') and d.created_at >= (select final_checks_half_from from review_settings) then 2 else 4 end)
         filter (where not d.redo), 0)::bigint as quarters
 from derby_reviewers cr
 join users on users.id = cr.user_id and users.role <> 'superadmin'

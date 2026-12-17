@@ -3,7 +3,8 @@ package api
 // The top reviewers: every Sunday and Wednesday at noon Eastern, Tickets,
 // Please posts the three who reviewed the most in the 7 days before to
 // ReviewChannel, @ing them. Reviews are counted as the dashboard counts them
-// (a soft reject is a quarter of a review, redos don't count), but over the
+// (a soft reject is a quarter of a review, a final check half of one, redos
+// don't count), but over the
 // last 7 days rather than the dashboard's Monday-to-Sunday week.
 //
 // review_leader_posts keeps each one to a single post, however many

@@ -2,7 +2,8 @@
 	// The top of the review queue: your reviews, how the queue is doing this
 	// week, and the leaderboard. Counts come from GET /review/stats, as the
 	// bonuses count them (points): a decision on a ship, a soft reject a
-	// quarter of one, redos not at all (see backend/db/queries/reviewstats.sql).
+	// quarter of one, a final check (fraud check or HQ sign-off) half of one,
+	// redos not at all (see backend/db/queries/reviewstats.sql).
 	import { onMount } from 'svelte';
 	import { get } from '#lib/api.js';
 	import { session } from '#lib/session.svelte.js';
@@ -69,8 +70,8 @@
 		<div class="part">
 			<h2>You</h2>
 			<ul class="mine">
-				<li title="Decisions on ships: approving, rejecting, passing, signing off or sending back. A soft reject counts as a quarter."><strong>{reviewCount(week?.row.points ?? 0)}</strong><span>Reviews this week</span></li>
-				<li title="A soft reject counts as a quarter."><strong>{reviewCount(allTime?.row.points ?? 0)}</strong><span>Reviews all time</span></li>
+				<li title="Decisions on ships: approving, rejecting, passing, signing off or sending back. A soft reject counts as a quarter, a final check (fraud check or HQ sign-off) as a half."><strong>{reviewCount(week?.row.points ?? 0)}</strong><span>Reviews this week</span></li>
+				<li title="A soft reject counts as a quarter, a final check as a half."><strong>{reviewCount(allTime?.row.points ?? 0)}</strong><span>Reviews all time</span></li>
 				<li title="Hours claimed by the ships you first-reviewed"><strong>{hours(allTime?.row.seconds_first_reviewed ?? 0)}</strong><span>Hours all time</span></li>
 			</ul>
 		</div>

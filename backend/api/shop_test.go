@@ -193,7 +193,7 @@ func TestPhysicalItemsNeedAnAddress(t *testing.T) {
 	e := newEnv(t)
 	admin := e.newAdmin(t)
 	hoodie := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Hoodie", "price": 100})
-	stipend := e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "$50 travel stipend", "price": 100, "stipend_cents": 5000})
+	stipend := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "$50 travel stipend", "price": 100, "grant_cents": 5000, "grant_cents_per_hour": nil})
 	user := e.verifiedUser(t, admin, "U1", 1000)
 
 	if status, _ := e.buy(t, user, hoodie, nil); status != http.StatusUnprocessableEntity {
@@ -280,7 +280,8 @@ func TestAdminShopItemRules(t *testing.T) {
 
 	for _, body := range []map[string]any{
 		{"kind": "ticket", "name": "Ticket", "price": 600, "max_per_user": 2},
-		{"kind": "stipend", "name": "Stipend", "price": 100},
+		{"kind": "stipend", "name": "Stipend", "price": 100, "stipend_cents": 500}, // a grant now
+		{"kind": "physical", "name": "Mug", "price": 100, "grant_cents_per_hour": 650},
 		{"kind": "physical", "name": "Mug", "price": 100, "stipend_cents": 500},
 		{"kind": "physical", "name": "Mug", "price": 0},
 		{"kind": "spaceship", "name": "Rocket", "price": 100},
@@ -314,7 +315,7 @@ func TestItemCategories(t *testing.T) {
 	}
 
 	keyboard := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Keyboard", "price": 300, "category": "peripherals"})
-	e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "Travel stipend", "price": 300, "stipend_cents": 5000})
+	e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Travel stipend", "price": 300, "grant_cents": 5000, "grant_cents_per_hour": nil})
 	var items []shopItem
 	e.mustCall(t, user, http.StatusOK, "GET", "/api/shop/items", nil, &items)
 	if len(items) != 2 || items[0].Category == nil || *items[0].Category != "peripherals" || items[1].Category != nil {
@@ -346,4 +347,55 @@ func TestStampAdjustments(t *testing.T) {
 		t.Errorf("balance is %d, want -30", got)
 	}
 	e.mustCall(t, e.newReviewer(t), http.StatusForbidden, "POST", path, map[string]any{"amount": 50, "note": "x"}, nil)
+}
+
+// A grant without a rate, which is how they're made unless given one, costs
+// its price a piece, and pieces stack.
+func TestFixedPriceGrants(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	user := e.verifiedUser(t, admin, "U1", 1000)
+	travel := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Travel stipend", "price": 300, "grant_cents": 20000, "stock": 5})
+
+	var items []struct {
+		ID                int64  `json:"id"`
+		Price             int    `json:"price"`
+		GrantCents        *int   `json:"grant_cents"`
+		GrantCentsPerHour *int   `json:"grant_cents_per_hour"`
+		Kind              string `json:"kind"`
+	}
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/shop/items", nil, &items)
+	if len(items) != 1 || items[0].Price != 300 || items[0].GrantCents == nil || *items[0].GrantCents != 20000 || items[0].GrantCentsPerHour != nil {
+		t.Fatalf("shop lists %+v", items)
+	}
+
+	var o struct {
+		order
+		Quantity   int  `json:"quantity"`
+		GrantCents *int `json:"grant_cents"`
+	}
+	if status := e.call(t, user, "POST", "/api/shop/items/"+itoa(travel.ID)+"/orders", map[string]any{"quantity": 3}, &o); status != http.StatusCreated {
+		t.Fatalf("taking three: got %d %q", status, o.Error)
+	}
+	if o.Price != 900 || o.Quantity != 3 || o.GrantCents == nil || *o.GrantCents != 60000 || e.stamps(t, user) != 100 {
+		t.Errorf("three pieces: %+v, %d stamps left", o, e.stamps(t, user))
+	}
+
+	// Editing it keeps its price, unless it's given a rate.
+	var edited struct {
+		Price int `json:"price"`
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(travel.ID), map[string]any{"price": 350}, &edited)
+	if edited.Price != 350 {
+		t.Errorf("after setting the price: %+v", edited)
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(travel.ID), map[string]any{"grant_cents_per_hour": 1000}, &edited)
+	if edited.Price != 20000*e.api.StampsPerHour/1000 {
+		t.Errorf("with a rate of $10 an hour: %+v", edited)
+	}
+	// Taking the rate off again leaves the price it had, set by hand.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(travel.ID), map[string]any{"grant_cents_per_hour": nil, "price": 400}, &edited)
+	if edited.Price != 400 {
+		t.Errorf("back to a set price: %+v", edited)
+	}
 }

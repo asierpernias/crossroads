@@ -10,6 +10,9 @@ package api
 //     (the highest, if two overlap);
 //   - a soft reject, 1 ticket or 15 cents. Before Nov 25, 2026 at 10:30 AM
 //     Eastern it was a full review;
+//   - a final check (any other decision at the fraud check or HQ sign-off),
+//     half a review, from review_settings' final_checks_half_from (migration
+//     73); before that, a full one;
 //   - a hard reject, a full review once HQ or an admin upholds it
 //     (hardrejects.go). Until then it's held; not upheld, it's a soft reject.
 //
@@ -79,6 +82,7 @@ type pricedReview struct {
 	db.ListReviewsForPayRow
 	SoftReject bool   // a soft reject (or a hard one that wasn't upheld)
 	SoftRate   bool   // paid as a soft reject
+	HalfRate   bool   // paid as half a review: a final check that isn't a soft reject
 	Tickets    int32  // worth in tickets
 	Cents      int32  // worth in US cents
 	State      string // reviewTrial, …
@@ -214,6 +218,11 @@ func (acc *reviewerAccount) price(crunches []db.ReviewCrunchPeriod) {
 		}
 		// In hundredths, with its multiplier; rounded a day at a time below.
 		r.exactTickets, r.exactCents = int64(r.Tickets)*int64(r.MultiplierPct), int64(r.Cents)*int64(r.MultiplierPct)
+		if r.HalfRate = r.FinalCheck && !r.SoftReject; r.HalfRate {
+			// Half a review: an odd hundredth is dropped.
+			r.exactTickets, r.exactCents = r.exactTickets/2, r.exactCents/2
+			r.Tickets, r.Cents = (r.Tickets+1)/2, (r.Cents+1)/2
+		}
 		trial := acc.TrialApplies && i < trialReviews
 		if trial {
 			acc.TrialEvents = append(acc.TrialEvents, r.ID)
@@ -320,6 +329,7 @@ type payDayJSON struct {
 	Day         string `json:"day"` // YYYY-MM-DD, Eastern
 	Reviews     int    `json:"reviews"`
 	SoftRejects int    `json:"soft_rejects"`
+	FinalChecks int    `json:"final_checks"` // paid as half a review
 	Paid        int    `json:"paid"`
 	Invoiced    int    `json:"invoiced"`
 	Owed        int    `json:"owed"`
@@ -343,6 +353,9 @@ func payDays(acc *reviewerAccount) []payDayJSON {
 		d.Reviews++
 		if r.SoftReject {
 			d.SoftRejects++
+		}
+		if r.HalfRate {
+			d.FinalChecks++
 		}
 		if r.Lead {
 			d.Lead++
@@ -698,6 +711,7 @@ func (a *API) getInvoice(w http.ResponseWriter, r *http.Request) {
 	type lineJSON struct {
 		Day        string `json:"day"`
 		SoftReject bool   `json:"soft_reject"`
+		FinalCheck bool   `json:"final_check"` // paid as half a review
 		Reviews    int64  `json:"reviews"`
 		Cents      int32  `json:"cents"`  // each
 		Amount     int64  `json:"amount"` // cents
@@ -713,7 +727,7 @@ func (a *API) getInvoice(w http.ResponseWriter, r *http.Request) {
 	}{invoiceJSON: toInvoiceJSON(row.ReviewInvoice, row.ReviewerName), ReviewerEmail: row.ReviewerEmail, ReviewerSlackID: row.ReviewerSlackID,
 		Lines: []lineJSON{}}
 	for _, l := range lines {
-		out.Lines = append(out.Lines, lineJSON{Day: l.Day, SoftReject: l.SoftReject, Reviews: l.Reviews, Cents: l.Cents, Amount: l.Reviews * int64(l.Cents),
+		out.Lines = append(out.Lines, lineJSON{Day: l.Day, SoftReject: l.SoftReject, FinalCheck: l.FinalCheck, Reviews: l.Reviews, Cents: l.Cents, Amount: l.Reviews * int64(l.Cents),
 			Crunch: !l.SoftReject && l.Crunch, Lead: l.Lead})
 	}
 	if id := row.ReviewInvoice.PaymentID; id != nil {
