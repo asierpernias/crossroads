@@ -279,6 +279,8 @@
 			{#if item.coupon}<p class="small">Your {item.coupon.type.name} stamp takes {item.coupon.percent}% off. Buying this uses it up.</p>{/if}
 			{#if item.kind === 'grant'}
 				<p class="small">That's {stampHours(pending.price, rate)} of approved time{item.grant_cents_per_hour == null ? '' : ` at ${dollars(item.grant_cents_per_hour)} an hour`}. We'll send it once an admin processes the order.</p>
+			{:else if item.kind === 'digital'}
+				<p class="small">It's digital: we'll email it to you once an admin processes the order.</p>
 			{/if}
 			{#if ticketAfter(pending.price)}
 				{@const short = ticketAfter(pending.price)}

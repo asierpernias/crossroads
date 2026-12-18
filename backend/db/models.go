@@ -292,6 +292,7 @@ const (
 	ShopItemKindStipend   ShopItemKind = "stipend"
 	ShopItemKindPriceLock ShopItemKind = "price_lock"
 	ShopItemKindGrant     ShopItemKind = "grant"
+	ShopItemKindDigital   ShopItemKind = "digital"
 )
 
 func (e *ShopItemKind) Scan(src interface{}) error {
@@ -335,7 +336,8 @@ func (e ShopItemKind) Valid() bool {
 		ShopItemKindPhysical,
 		ShopItemKindStipend,
 		ShopItemKindPriceLock,
-		ShopItemKindGrant:
+		ShopItemKindGrant,
+		ShopItemKindDigital:
 		return true
 	}
 	return false
@@ -348,6 +350,7 @@ func AllShopItemKindValues() []ShopItemKind {
 		ShopItemKindStipend,
 		ShopItemKindPriceLock,
 		ShopItemKindGrant,
+		ShopItemKindDigital,
 	}
 }
 

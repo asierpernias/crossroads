@@ -28,7 +28,9 @@
 		Object.fromEntries(Object.entries(h).map(([k, v]) => [k, k in HCB_DEFAULTS && String(v).trim() === HCB_DEFAULTS[k] ? '' : v]));
 	// An item's own discount (backend/api/sale.go): not for rail passes,
 	// price locks or grants.
-	const discountable = (kind) => kind === 'physical';
+	const discountable = (kind) => kind === 'physical' || kind === 'digital';
+	// Physical and digital items can become each other; nothing else changes kind once made.
+	const switchable = (kind) => kind === 'physical' || kind === 'digital';
 	// A grant has a set price a piece unless its hourly rate is ticked on.
 	const fixedPrice = (f) => !f.hourly;
 	// What price costs with percent off, as the backend does it (percentOff).
@@ -120,7 +122,7 @@
 		try {
 			const body = toBody(form);
 			if (editing) {
-				delete body.kind; // can't change kind after creating
+				if (!switchable(body.kind)) delete body.kind; // only physical and digital switch, after creating
 				await api('PATCH', `/admin/shop-items/${editing}`, body);
 			} else {
 				await api('POST', '/admin/shop-items', body);
@@ -205,7 +207,7 @@
 		<h2>{editing ? `Edit ${form.name}` : 'New item'}</h2>
 		<div class="grid-halves">
 			<label class="field"><span>Kind</span>
-				<select bind:value={form.kind} disabled={!!editing}><option value="ticket">rail pass</option><option value="price_lock">price lock</option><option>physical</option><option>grant</option></select>
+				<select bind:value={form.kind} disabled={!!editing && !switchable(form.kind)}>{#if !editing || !switchable(form.kind)}<option value="ticket">rail pass</option><option value="price_lock">price lock</option>{/if}<option>physical</option><option value="digital">digital (emailed, no address)</option>{#if !editing || !switchable(form.kind)}<option>grant</option>{/if}</select>
 			</label>
 			<label class="field"><span>Name</span><input required bind:value={form.name} /></label>
 			{#if form.kind === 'grant'}

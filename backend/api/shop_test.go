@@ -215,6 +215,31 @@ func TestPhysicalItemsNeedAnAddress(t *testing.T) {
 	}
 }
 
+func TestDigitalItemsTakeNoAddress(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	game := e.newItem(t, admin, map[string]any{"kind": "digital", "name": "A game", "price": 100})
+	user := e.verifiedUser(t, admin, "U1", 1000)
+	if _, err := e.pool.Exec(context.Background(), `update users set address = '{"name": "Heidi T", "line_1": "15 Falls Rd", "city": "Shelburne", "country": "US"}' where id = $1`, user.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, _ := e.buy(t, user, game, address); status != http.StatusUnprocessableEntity {
+		t.Errorf("address on a digital item: got %d, want 422", status)
+	}
+	status, o := e.buy(t, user, game, nil)
+	if status != http.StatusCreated || o.ShippingAddress != nil {
+		t.Errorf("got %d shipping to %v, want 201 and no address", status, o.ShippingAddress)
+	}
+
+	// Physical and digital switch; nothing else does.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "physical"}, nil)
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "digital", "discount_percent": 10}, nil)
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "ticket", "max_per_user": 1}, nil)
+	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 100, "grant_cents": 500})
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(grant.ID), map[string]any{"kind": "digital", "grant_cents": nil}, nil)
+}
+
 func TestPhysicalItemsShipToTheHCAAddressByDefault(t *testing.T) {
 	e := newEnv(t)
 	admin := e.newAdmin(t)
