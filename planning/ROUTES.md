@@ -41,7 +41,7 @@ type SubmissionStatus = "pending" | "final_check" | "approved" | "rejected";
 type ReviewStatus = "pending" | "fraud_check" | "awaiting_hq" | "approved" | "rejected";
 type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 type Effect = "none" | "priority_review" | "stamp_multiplier" | "shop_discount";
-type ShopItemKind = "ticket" | "price_lock" | "physical" | "grant"; // "stipend" is gone: migration 74 made them grants
+type ShopItemKind = "ticket" | "price_lock" | "physical" | "digital" | "grant"; // "stipend" is gone: migration 74 made them grants
 type OrderStatus = "pending" | "fulfilled" | "cancelled";
 
 interface Me {
@@ -647,7 +647,7 @@ Admins let someone in with `PATCH /api/admin/users/{id}` `{"emporium_access": tr
 
 ### `POST /api/shop/items/{id}/orders`
 
-Buys one. For physical items, the body can give a shipping address:
+Buys one. For physical items, the body can give a shipping address. Digital items (kind `digital`: games, software and the like, sent by email) are sold just like physical ones, but take no address:
 
 ```json
 {
@@ -1115,7 +1115,7 @@ interface Milestone { id: number; name: string; approved_seconds: number; box_ty
 
 `kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends are grants now: `kind: "stipend"` is refused. Grants need `grant_cents` (default $5); `price` is what a piece costs, unless `grant_cents_per_hour` is set, which works the price out from it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `category` is one of `peripherals`, `everyday` (everyday items), `games` (games and consoles) or `hardware` (hardware supplies), or null; rail passes and price locks can't have one (`422`). `stock`, `max_per_user`, `image_url` and `category` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
 
-**`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop. `takes_coupons` (default true) says whether discount stamps go on it; it's ignored for rail passes and price locks, which never take them, and migration 54 unticked travel stipends. Discount stamps stuck on an item go back in their owners' boxes when it's taken out, unticked, made a rail pass or price lock, or moved in or out of the Emporium or given different regions.
+**`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop. `takes_coupons` (default true) says whether discount stamps go on it; it's ignored for rail passes and price locks, which never take them, and migration 54 unticked travel stipends. Discount stamps stuck on an item go back in their owners' boxes when it's taken out, unticked, made a rail pass or price lock, or moved in or out of the Emporium or given different regions. `kind` can only change between `physical` and `digital` (`422` otherwise).
 
 ### Orders
 

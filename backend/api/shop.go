@@ -1,7 +1,8 @@
 package api
 
-// The shop sells the event ticket, price locks for it, physical items and
-// travel stipends for stamps. Buying anything needs an identity verified by
+// The shop sells the event ticket, price locks for it, physical items,
+// digital ones (sent by email, so no shipping address) and grants for
+// stamps. Buying anything needs an identity verified by
 // Hack Club Auth. tickets.go has ticket batches and price locks.
 
 import (
@@ -585,6 +586,12 @@ func (a *API) checkVerified(r *http.Request, user *db.User) (int, string) {
 	}
 }
 
+// sentToSomeone says if a kind is a thing someone gets: physical, shipped
+// to them, or digital, emailed to them.
+func sentToSomeone(kind db.ShopItemKind) bool {
+	return kind == db.ShopItemKindPhysical || kind == db.ShopItemKindDigital
+}
+
 // shopItemFields is the body of POST and PATCH /admin/shop-items. Fields left
 // out aren't changed.
 type shopItemFields struct {
@@ -889,6 +896,13 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 	before := item
 	if problem := fields.apply(&item, a.StampsPerHour); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return
+	}
+	// Physical and digital items are sold the same way but for the address,
+	// so one can become the other. Nothing else changes kind: its orders and
+	// rules depend on it.
+	if item.Kind != before.Kind && !(sentToSomeone(before.Kind) && sentToSomeone(item.Kind)) {
+		respond.Error(w, http.StatusUnprocessableEntity, "Only physical and digital items can switch kinds.")
 		return
 	}
 	item, err = q.UpdateShopItem(r.Context(), db.UpdateShopItemParams{
