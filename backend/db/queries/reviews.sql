@@ -20,7 +20,7 @@ select
         where shipped.project_id = projects.id and stamp_ledger.kind in ('forfeit', 'restore')
     ) else 0 end::bigint as forfeited_stamps,
     users.id as user_id,
-    users.name as user_name,
+    coalesce(nullif(trim(users.first_name || ' ' || users.last_name), ''), users.name) as user_name,
     coalesce(decider.name, '')::text as decided_by_name,
     exists (
         select 1 from submissions newer
@@ -65,7 +65,7 @@ select
     projects.repo_language,
     projects.hardware,
     users.id as user_id,
-    users.name as user_name,
+    coalesce(nullif(trim(users.first_name || ' ' || users.last_name), ''), users.name) as user_name,
     users.slack_id,
     coalesce(reviewer.name, '')::text as reviewer_name,
     coalesce(claimer.name, '')::text as claimed_by_name,
